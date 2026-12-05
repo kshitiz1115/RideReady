@@ -38,7 +38,7 @@ The web app is at `http://localhost:5173`; API liveness is at `http://localhost:
 
 ## Database migrations
 
-From `backend/`, run `alembic upgrade head` after starting PostgreSQL. The initial migration set is empty by design; add schema changes through Alembic revisions as domain models are introduced.
+From `backend/`, run `alembic upgrade head` after starting PostgreSQL/PostGIS. The initial MobilityMate schema and relationship notes are in [docs/database-design.md](./docs/database-design.md). Add subsequent schema changes through Alembic revisions; do not edit the database directly or add seed data to migrations.
 
 ## Checks
 
