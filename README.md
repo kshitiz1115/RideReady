@@ -1,0 +1,54 @@
+# MobilityMate
+
+An inclusive mobility platform foundation. This repository currently provides the frontend shell, API foundation, and local infrastructure only; product features are intentionally not implemented yet.
+
+## Architecture
+
+See [docs/architecture.md](docs/architecture.md). The React application is in `frontend/`, FastAPI and Alembic are in `backend/`, and local PostgreSQL/PostGIS and Redis services are defined by the root Compose file.
+
+## Prerequisites
+
+- Node.js 20.19+ or 22.12+ and npm (required by Vite 7)
+- Python 3.11+
+- Docker Desktop / Docker Engine with Compose v2 (for PostgreSQL/PostGIS and Redis)
+
+## Local setup
+
+1. Copy `.env.example` to `.env` and set a local `POSTGRES_PASSWORD`.
+2. Start dependencies: `docker compose up -d postgres redis`.
+3. Install and run the backend:
+
+   ```powershell
+   cd backend
+   py -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install -e ".[dev]"
+   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+   ```
+
+4. In another terminal, install and run the frontend:
+
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+The web app is at `http://localhost:5173`; API liveness is at `http://localhost:8000/api/v1/health`. OpenAPI docs are at `/docs`.
+
+## Database migrations
+
+From `backend/`, run `alembic upgrade head` after starting PostgreSQL. The initial migration set is empty by design; add schema changes through Alembic revisions as domain models are introduced.
+
+## Checks
+
+- Frontend unit tests: `cd frontend && npm test`
+- Frontend production build: `cd frontend && npm run build`
+- Frontend browser tests: `cd frontend && npx playwright install chromium` (once), then `npm run test:e2e`
+- Backend tests: `cd backend && python -m pytest`
+
+The Vite frontend reads `VITE_API_BASE_URL` at build time from the root `.env`. The API foundation includes a Celery application configured to use Redis as broker and result backend, but deliberately defines no placeholder jobs. WebSocket endpoints and domain behavior are deferred until a concrete feature requires them.
+
+## Security note
+
+`.env` is ignored by Git. `.env.example` contains development-only placeholder values; use managed secrets and rotate credentials for any shared or deployed environment.
