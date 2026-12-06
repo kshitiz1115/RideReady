@@ -1,4 +1,5 @@
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
@@ -33,6 +34,7 @@ from app.services.drivers import (
     save_document,
     save_vehicle,
 )
+from app.services.matching import invalidate_driver_assignments
 
 router = APIRouter(prefix="/drivers", tags=["drivers"])
 driver_user = require_roles(UserRole.DRIVER)
@@ -138,16 +140,23 @@ def update_availability(data: DriverAvailabilityWrite, user: User = Depends(driv
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only approved drivers can update availability.")
     profile.is_available = data.is_available
     profile.unavailable_until = data.unavailable_until
+    if not data.is_available:
+        invalidate_driver_assignments(db, profile.id, "Driver marked unavailable")
     db.commit()
     db.refresh(profile)
     return profile
 
 
 @router.put("/me/availability/schedule", response_model=list[AvailabilityScheduleRead])
-def set_availability_schedule(data: list[AvailabilityScheduleWrite], user: User = Depends(driver_user), db: Session = Depends(get_db)):
+def set_availability_schedule(data: list[AvailabilityScheduleWrite], timezone_name: str = Query(default="UTC", max_length=64), user: User = Depends(driver_user), db: Session = Depends(get_db)):
     profile = get_driver_profile(db, user.id)
     if profile.verification_status is not VerificationStatus.VERIFIED:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only approved drivers can update availability.")
+    try:
+        ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown IANA timezone.") from exc
+    profile.timezone_name = timezone_name
     db.query(DriverAvailabilitySchedule).filter_by(driver_profile_id=profile.id).delete()
     schedules = [DriverAvailabilitySchedule(driver_profile_id=profile.id, **item.model_dump()) for item in data]
     db.add_all(schedules)

@@ -5,12 +5,14 @@ from app.db.models.accessibility import (
     CaregiverRelationship,
     PassengerProfile,
 )
+from app.db.models.assignment import RideAssignment
 from app.db.models.auth import RefreshTokenSession
 from app.db.models.billing import Invoice, PaymentTransaction, Subscription, SubscriptionPlan
 from app.db.models.booking import Booking, RecurringBooking, RideOccurrence
 from app.db.models.driver import (
     DriverAuditEvent,
     DriverAvailabilitySchedule,
+    DriverCapability,
     DriverProfile,
     DriverVerificationDocument,
 )
@@ -24,6 +26,7 @@ __all__ = [
     "CaregiverRelationship",
     "DriverAuditEvent",
     "DriverAvailabilitySchedule",
+    "DriverCapability",
     "DriverProfile",
     "DriverVerificationDocument",
     "EmergencyIncident",
@@ -32,6 +35,7 @@ __all__ = [
     "PaymentTransaction",
     "RecurringBooking",
     "RefreshTokenSession",
+    "RideAssignment",
     "RideOccurrence",
     "Subscription",
     "SubscriptionPlan",

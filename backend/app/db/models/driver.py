@@ -2,6 +2,7 @@ from datetime import date, datetime, time
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from geoalchemy2 import Geography
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -30,9 +31,10 @@ from app.db.models.enums import (
 )
 
 if TYPE_CHECKING:
+    from app.db.models.assignment import RideAssignment
     from app.db.models.booking import Booking, RideOccurrence
     from app.db.models.user import User
-    from app.db.models.vehicle import Vehicle
+    from app.db.models.vehicle import Vehicle, VehicleCapability
 
 
 class DriverProfile(TimestampMixin, Base):
@@ -44,6 +46,7 @@ class DriverProfile(TimestampMixin, Base):
         CheckConstraint("emergency_contact_phone IS NULL OR emergency_contact_phone ~ '^\\+[1-9][0-9]{7,14}$'", name="driver_emergency_phone_e164"),
         Index("ix_driver_profiles_verification_status", "verification_status"),
         Index("ix_driver_profiles_background_status", "background_status"),
+        Index("ix_driver_profiles_location", "location", postgresql_using="gist"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -73,6 +76,9 @@ class DriverProfile(TimestampMixin, Base):
         default=BackgroundCheckStatus.NOT_STARTED,
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    location: Mapped[object | None] = mapped_column(Geography(geometry_type="POINT", srid=4326, spatial_index=False))
+    location_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    timezone_name: Mapped[str] = mapped_column(String(64), nullable=False, default="UTC", server_default="UTC")
 
     user: Mapped["User"] = relationship(back_populates="driver_profile")
     verification_documents: Mapped[list["DriverVerificationDocument"]] = relationship(
@@ -85,6 +91,32 @@ class DriverProfile(TimestampMixin, Base):
     vehicles: Mapped[list["Vehicle"]] = relationship(back_populates="driver_profile")
     bookings: Mapped[list["Booking"]] = relationship(back_populates="driver_profile")
     ride_occurrences: Mapped[list["RideOccurrence"]] = relationship(back_populates="driver_profile")
+    assignments: Mapped[list["RideAssignment"]] = relationship(back_populates="driver_profile")
+    assistance_capabilities: Mapped[list["DriverCapability"]] = relationship(
+        back_populates="driver_profile", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class DriverCapability(TimestampMixin, Base):
+    """Assistance skill explicitly reviewed and granted by an administrator."""
+
+    __tablename__ = "driver_capabilities"
+    __table_args__ = (Index("ix_driver_capabilities_profile", "driver_profile_id"),)
+
+    driver_profile_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("driver_profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    capability_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("vehicle_capabilities.id", ondelete="RESTRICT"), primary_key=True
+    )
+    approved_by_user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    driver_profile: Mapped[DriverProfile] = relationship(back_populates="assistance_capabilities")
+    capability: Mapped["VehicleCapability"] = relationship()
+    approved_by: Mapped["User"] = relationship()
 
 
 class DriverVerificationDocument(TimestampMixin, Base):

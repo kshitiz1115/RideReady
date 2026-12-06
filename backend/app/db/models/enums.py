@@ -134,6 +134,16 @@ class RideOccurrenceStatus(StrEnum):
     NO_SHOW = "no_show"
 
 
+class AssignmentStatus(StrEnum):
+    OFFERED = "offered"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+    REASSIGNMENT_REQUIRED = "reassignment_required"
+
+
 class EmergencyStatus(StrEnum):
     OPEN = "open"
     ACKNOWLEDGED = "acknowledged"

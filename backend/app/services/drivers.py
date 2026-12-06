@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import get_settings
 from app.db.models import (
     DriverAuditEvent,
+    DriverCapability,
     DriverProfile,
     DriverVerificationDocument,
     UserRoleAssignment,
@@ -19,10 +20,12 @@ from app.db.models import (
 from app.db.models.enums import (
     BackgroundCheckStatus,
     UserRole,
+    VehicleCapabilityCode,
     VerificationDocumentType,
     VerificationStatus,
 )
-from app.schemas.drivers import DriverApplicationWrite, VehicleWrite
+from app.schemas.drivers import DriverApplicationWrite, DriverCapabilitiesWrite, VehicleWrite
+from app.services.matching import invalidate_driver_assignments
 
 MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 ALLOWED_DOCUMENT_TYPES = {
@@ -187,6 +190,8 @@ def save_vehicle(db: Session, profile: DriverProfile, data: VehicleWrite) -> Veh
 
 
 def admin_decide_driver(db: Session, profile: DriverProfile, actor_id: UUID, status_value: VerificationStatus, background: BackgroundCheckStatus, reason: str | None) -> None:
+    if status_value is not VerificationStatus.VERIFIED or background is not BackgroundCheckStatus.CLEARED:
+        invalidate_driver_assignments(db, profile.id, reason or "Driver approval was withdrawn")
     profile.verification_status = status_value
     profile.background_status = background
     profile.review_feedback = reason
@@ -203,6 +208,32 @@ def admin_decide_driver(db: Session, profile: DriverProfile, actor_id: UUID, sta
             vehicle.is_active = False
     db.add(DriverAuditEvent(driver_profile_id=profile.id, actor_user_id=actor_id, action=f"driver_{status_value.value}", details=reason))
     db.commit()
+
+
+def set_driver_assistance_capabilities(
+    db: Session, profile_id: UUID, actor_id: UUID, data: DriverCapabilitiesWrite
+) -> list[VehicleCapabilityCode]:
+    profile = db.scalar(select(DriverProfile).where(DriverProfile.id == profile_id).with_for_update())
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Driver profile was not found.")
+    db.query(DriverCapability).filter_by(driver_profile_id=profile.id).delete()
+    result: list[DriverCapability] = []
+    for code in data.capabilities:
+        capability = db.scalar(select(VehicleCapability).where(VehicleCapability.code == code))
+        if capability is None:
+            capability = VehicleCapability(code=code, name=code.value.replace("_", " ").title())
+            db.add(capability)
+            db.flush()
+        result.append(DriverCapability(
+            driver_profile_id=profile.id, capability_id=capability.id,
+            approved_by_user_id=actor_id, verified_at=datetime.now(UTC),
+        ))
+    db.add_all(result)
+    db.add(DriverAuditEvent(driver_profile_id=profile.id, actor_user_id=actor_id,
+                            action="assistance_capabilities_reviewed",
+                            details=",".join(code.value for code in data.capabilities)))
+    db.commit()
+    return data.capabilities
 
 
 def is_driver(db: Session, user_id: UUID) -> bool:

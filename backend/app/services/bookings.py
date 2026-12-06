@@ -17,6 +17,7 @@ from app.db.models.enums import (
     RideOccurrenceStatus,
 )
 from app.schemas.bookings import BookingRead, BookingWrite, Coordinates, RecurringBookingWrite
+from app.services.matching import cancel_ride_assignments
 
 
 def passenger_for_user(db: Session, user: User) -> PassengerProfile:
@@ -149,6 +150,7 @@ def update_recurring(
         if scheduled and scheduled > now:
             wanted.add(scheduled)
     for occurrence in future:
+        cancel_ride_assignments(db, "occurrence", occurrence.id, "Recurring schedule changed")
         if (
             occurrence.scheduled_at in wanted
             and occurrence.status is RideOccurrenceStatus.CANCELLED
@@ -286,4 +288,5 @@ def cancel_booking(db: Session, booking: Booking, reason: str, *, override: bool
     booking.status = BookingStatus.CANCELLED
     booking.cancelled_at = now
     booking.cancellation_reason = reason.strip()
+    cancel_ride_assignments(db, "booking", booking.id, reason)
     db.commit()

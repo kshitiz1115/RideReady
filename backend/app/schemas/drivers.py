@@ -56,6 +56,25 @@ class DriverApplicationWrite(BaseModel):
         return self
 
 
+class DriverCapabilitiesWrite(BaseModel):
+    capabilities: list[VehicleCapabilityCode] = Field(max_length=16)
+
+    @field_validator("capabilities")
+    @classmethod
+    def assistance_only(cls, values: list[VehicleCapabilityCode]) -> list[VehicleCapabilityCode]:
+        allowed = {
+            VehicleCapabilityCode.TRANSFER_ASSISTANCE,
+            VehicleCapabilityCode.SERVICE_ANIMAL,
+            VehicleCapabilityCode.VISUAL_ASSISTANCE,
+            VehicleCapabilityCode.HEARING_ASSISTANCE,
+            VehicleCapabilityCode.ASSISTED_ENTRY,
+            VehicleCapabilityCode.OTHER,
+        }
+        if len(values) != len(set(values)) or not set(values).issubset(allowed):
+            raise ValueError("Choose unique driver assistance capabilities.")
+        return values
+
+
 class DriverAvailabilityWrite(BaseModel):
     is_available: bool
     unavailable_until: datetime | None = None

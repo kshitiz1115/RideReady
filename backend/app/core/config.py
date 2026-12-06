@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     booking_occurrence_horizon_days: int = 60
     booking_cancellation_cutoff_minutes: int = 60
     booking_occurrence_generation_interval_seconds: int = 900
+    matching_pickup_radius_meters: int = 25000
+    matching_default_ride_duration_minutes: int = 90
+    matching_offer_expiry_minutes: int = 5
+    matching_generation_interval_seconds: int = 60
+    matching_distance_weight: float = 1.0
+    matching_location_max_age_minutes: int = 120
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
@@ -48,6 +54,14 @@ class Settings(BaseSettings):
         if (self.booking_occurrence_horizon_days < 1 or self.booking_cancellation_cutoff_minutes < 0
                 or self.booking_occurrence_generation_interval_seconds < 60):
             raise ValueError("Booking scheduling settings are out of range.")
+        if self.matching_pickup_radius_meters <= 0 or self.matching_default_ride_duration_minutes <= 0:
+            raise ValueError("Matching radius and default ride duration must be positive.")
+        if self.matching_offer_expiry_minutes <= 0 or self.matching_generation_interval_seconds < 30:
+            raise ValueError("Matching offer and scheduling settings are out of range.")
+        if self.matching_location_max_age_minutes <= 0:
+            raise ValueError("Driver location freshness must be positive.")
+        if not 0 < self.matching_distance_weight <= 1:
+            raise ValueError("The distance ranking weight must be between zero and one.")
         return self
 
     @computed_field

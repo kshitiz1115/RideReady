@@ -31,6 +31,7 @@ from app.services.bookings import (
     passenger_for_user,
     update_recurring,
 )
+from app.services.matching import cancel_ride_assignments
 
 router = APIRouter(tags=["bookings"])
 passenger_user = require_roles(UserRole.PASSENGER)
@@ -237,6 +238,7 @@ def cancel_recurring(
             occurrence.status = RideOccurrenceStatus.CANCELLED
             occurrence.cancelled_at = datetime.now(UTC)
             occurrence.cancellation_reason = data.reason
+            cancel_ride_assignments(db, "occurrence", occurrence.id, data.reason)
     db.commit()
     db.refresh(item)
     return item
@@ -284,6 +286,7 @@ def mutate_occurrence(
     occurrence.status = RideOccurrenceStatus.CANCELLED
     occurrence.cancelled_at = now
     occurrence.cancellation_reason = f"Skipped: {reason}" if skip else reason
+    cancel_ride_assignments(db, "occurrence", occurrence.id, occurrence.cancellation_reason)
     db.commit()
     db.refresh(occurrence)
     return occurrence
@@ -326,6 +329,7 @@ def admin_cancel_occurrence(
     occurrence.status = RideOccurrenceStatus.CANCELLED
     occurrence.cancelled_at = datetime.now(UTC)
     occurrence.cancellation_reason = data.reason
+    cancel_ride_assignments(db, "occurrence", occurrence.id, data.reason)
     db.commit()
     db.refresh(occurrence)
     return occurrence

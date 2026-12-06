@@ -22,6 +22,7 @@ from app.db.models.common import TimestampMixin
 from app.db.models.enums import VehicleCapabilityCode, VerificationStatus, enum_type
 
 if TYPE_CHECKING:
+    from app.db.models.assignment import RideAssignment
     from app.db.models.booking import Booking, RideOccurrence
     from app.db.models.driver import DriverProfile
 
@@ -77,6 +78,7 @@ class Vehicle(TimestampMixin, Base):
     )
     bookings: Mapped[list["Booking"]] = relationship(back_populates="vehicle")
     ride_occurrences: Mapped[list["RideOccurrence"]] = relationship(back_populates="vehicle")
+    assignments: Mapped[list["RideAssignment"]] = relationship(back_populates="vehicle")
 
 
 class VehicleCapability(TimestampMixin, Base):

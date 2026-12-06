@@ -35,6 +35,7 @@ from app.db.models.enums import (
 
 if TYPE_CHECKING:
     from app.db.models.accessibility import PassengerProfile
+    from app.db.models.assignment import RideAssignment
     from app.db.models.driver import DriverProfile
     from app.db.models.safety import EmergencyIncident
     from app.db.models.vehicle import Vehicle
@@ -88,6 +89,7 @@ class Booking(TimestampMixin, Base):
     driver_profile: Mapped["DriverProfile | None"] = relationship(back_populates="bookings")
     vehicle: Mapped["Vehicle | None"] = relationship(back_populates="bookings")
     emergency_incidents: Mapped[list["EmergencyIncident"]] = relationship(back_populates="booking")
+    assignments: Mapped[list["RideAssignment"]] = relationship(back_populates="booking")
 
 
 class RecurringBooking(TimestampMixin, Base):
@@ -208,3 +210,4 @@ class RideOccurrence(TimestampMixin, Base):
     driver_profile: Mapped["DriverProfile | None"] = relationship(back_populates="ride_occurrences")
     vehicle: Mapped["Vehicle | None"] = relationship(back_populates="ride_occurrences")
     emergency_incidents: Mapped[list["EmergencyIncident"]] = relationship(back_populates="ride_occurrence")
+    assignments: Mapped[list["RideAssignment"]] = relationship(back_populates="ride_occurrence")

@@ -22,6 +22,7 @@ from app.schemas.drivers import (
     AdminDriverRead,
     DocumentReviewWrite,
     DriverAvailabilityWrite,
+    DriverCapabilitiesWrite,
     DriverDecisionWrite,
     DriverDocumentRead,
     DriverProfileRead,
@@ -30,9 +31,23 @@ from app.schemas.drivers import (
 )
 from app.schemas.users import DriverOnboardingCreate, DriverOnboardingDecision, DriverOnboardingRead
 from app.services.drivers import admin_decide_driver, document_path
+from app.services.drivers import (
+    set_driver_assistance_capabilities as save_driver_assistance_capabilities,
+)
+from app.services.matching import invalidate_vehicle_assignments
 
 router = APIRouter(prefix="/admin", tags=["administration"])
 admin_user = require_roles(UserRole.ADMIN)
+
+
+@router.put("/drivers/{driver_profile_id}/assistance-capabilities", response_model=list[str])
+def set_driver_assistance_capabilities(
+    driver_profile_id: UUID,
+    data: DriverCapabilitiesWrite,
+    admin: User = Depends(admin_user),
+    db: Session = Depends(get_db),
+):
+    return [code.value for code in save_driver_assistance_capabilities(db, driver_profile_id, admin.id, data)]
 
 
 @router.post("/drivers/onboarding", response_model=DriverOnboardingRead, status_code=status.HTTP_201_CREATED)
@@ -171,6 +186,8 @@ def review_vehicle(
     vehicle.verification_status = data.verification_status
     vehicle.review_feedback = data.reason
     vehicle.is_active = data.verification_status is VerificationStatus.VERIFIED
+    if data.verification_status is not VerificationStatus.VERIFIED:
+        invalidate_vehicle_assignments(db, vehicle.id, data.reason or "Vehicle approval was withdrawn")
     if vehicle.driver_profile_id is not None:
         db.add(DriverAuditEvent(driver_profile_id=vehicle.driver_profile_id, actor_user_id=admin.id,
                                 action=f"vehicle_{data.verification_status.value}", details=f"{vehicle.id}: {data.reason or ''}"))
