@@ -1,3 +1,4 @@
+from datetime import date
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
@@ -5,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     ForeignKey,
     Index,
     SmallInteger,
@@ -17,10 +19,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.db.models.common import TimestampMixin
-from app.db.models.enums import VehicleCapabilityCode, enum_type
+from app.db.models.enums import VehicleCapabilityCode, VerificationStatus, enum_type
 
 if TYPE_CHECKING:
     from app.db.models.booking import Booking, RideOccurrence
+    from app.db.models.driver import DriverProfile
 
 vehicle_capability_links = Table(
     "vehicle_capability_links",
@@ -44,6 +47,7 @@ class Vehicle(TimestampMixin, Base):
         CheckConstraint("wheelchair_spaces >= 0", name="nonnegative_wheelchair_spaces"),
         CheckConstraint("wheelchair_spaces <= seating_capacity", name="wheelchair_spaces_within_capacity"),
         Index("ix_vehicles_wheelchair_accessible", "wheelchair_accessible"),
+        Index("ix_vehicles_driver_profile", "driver_profile_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -56,6 +60,17 @@ class Vehicle(TimestampMixin, Base):
     wheelchair_accessible: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     wheelchair_spaces: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    driver_profile_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("driver_profiles.id", ondelete="SET NULL"))
+    colour: Mapped[str | None] = mapped_column(String(40))
+    category: Mapped[str | None] = mapped_column(String(40))
+    insurance_expiry: Mapped[date | None] = mapped_column(Date)
+    registration_details: Mapped[str | None] = mapped_column(String(300))
+    verification_status: Mapped[VerificationStatus] = mapped_column(
+        enum_type(VerificationStatus, "vehicle_verification_status"), nullable=False, default=VerificationStatus.NOT_SUBMITTED
+    )
+    review_feedback: Mapped[str | None] = mapped_column(String(1000))
+
+    driver_profile: Mapped["DriverProfile | None"] = relationship(back_populates="vehicles")
 
     capabilities: Mapped[list["VehicleCapability"]] = relationship(
         secondary=vehicle_capability_links, back_populates="vehicles", lazy="selectin"

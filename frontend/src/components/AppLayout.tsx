@@ -28,6 +28,9 @@ export function AppLayout() {
         <nav aria-label="Main navigation" className="main-nav">
           <NavLink to="/" end>Home</NavLink>
           {user ? <NavLink to="/dashboard">Dashboard</NavLink> : <NavLink to="/login">Sign in</NavLink>}
+          {user?.roles.includes('passenger') && <><NavLink to="/journeys">My journeys</NavLink><NavLink to="/book">Book a ride</NavLink></>}
+          {user && <NavLink to="/driver">{user.roles.includes('driver') ? 'Driver' : 'Drive with us'}</NavLink>}
+          {user?.roles.includes('admin') && <NavLink to="/admin/drivers">Operations</NavLink>}
         </nav>
         {user
           ? <button className="header-action nav-button" type="button" onClick={signOut}>Sign out</button>

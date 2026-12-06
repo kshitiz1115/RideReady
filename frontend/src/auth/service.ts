@@ -12,7 +12,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...init?.headers },
   });
-  if (!response.ok) throw new Error(await readApiError(response));
+  if (!response.ok) throw await readApiError(response);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
@@ -53,8 +53,19 @@ export const authService = {
       onToken(tokens.access_token);
       response = await send(tokens.access_token);
     }
-    if (!response.ok) throw new Error(await readApiError(response));
+    if (!response.ok) throw await readApiError(response);
     return response.json() as Promise<T>;
+  },
+  async authenticatedBlob(accessToken: string, path: string, onToken: (token: string) => void): Promise<Blob> {
+    const send = (token: string) => fetch(apiUrl(path), { credentials: 'include', headers: { Authorization: `Bearer ${token}` } });
+    let response = await send(accessToken);
+    if (response.status === 401) {
+      const tokens = await this.refresh();
+      onToken(tokens.access_token);
+      response = await send(tokens.access_token);
+    }
+    if (!response.ok) throw await readApiError(response);
+    return response.blob();
   },
 };
 

@@ -1,0 +1,27 @@
+.booking-field input,
+.booking-field select,
+.booking-field textarea {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.booking-coordinate-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.journey-tabs button {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 620px) {
+  .booking-coordinate-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

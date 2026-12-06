@@ -6,6 +6,8 @@ import { router } from './router';
 import { AuthProvider } from './auth/AuthContext';
 import './styles.css';
 import './auth/auth.css';
+import './features/bookings/booking.css';
+import './features/bookings/booking-overrides.css';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },

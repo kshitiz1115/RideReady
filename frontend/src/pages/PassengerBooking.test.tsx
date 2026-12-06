@@ -1,0 +1,185 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { ProtectedRoute } from '../components/ProtectedRoute';
+import { BookingFormPage } from '../features/bookings/BookingFormPage';
+import { RecurringBookingPage } from '../features/bookings/RecurringBookingPage';
+import { DashboardPage } from './DashboardPage';
+import { JourneysPage } from './JourneysPage';
+import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './JourneyDetailsPage';
+
+const mocks = vi.hoisted(() => ({
+  apiRequest: vi.fn(),
+  auth: {
+    user: { id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'] } as { id: string; full_name: string; roles: string[] } | null,
+    loading: false,
+    hasRole: (...roles: string[]) => roles.some((role) => mocks.auth.user?.roles.includes(role)),
+  },
+}));
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ ...mocks.auth, apiRequest: mocks.apiRequest }) }));
+
+const booking = {
+  id: '12345678-1111-4111-8111-123456789abc', status: 'requested', scheduled_at: '2027-01-15T18:00:00Z',
+  pickup_label: 'Home', pickup: { latitude: 37.7, longitude: -122.4 }, dropoff_label: 'Clinic',
+  dropoff: { latitude: 37.8, longitude: -122.3 }, passenger_count: 1,
+  accessibility_requirements: [], special_assistance_instructions: null, notes: null, cancellation_reason: null,
+};
+const recurring = {
+  id: 'recurring-1234', frequency: 'weekly', interval_count: 1, weekdays: [0, 2], custom_rule: null,
+  starts_on: '2027-01-12', ends_on: null, local_time: '09:00:00', timezone_name: 'UTC', status: 'active',
+  pickup_label: 'Home', dropoff_label: 'Clinic', passenger_count: 1,
+};
+
+function renderPage(element: ReactNode, path = '/') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}><MemoryRouter initialEntries={[path]}>{element}</MemoryRouter></QueryClientProvider>);
+}
+
+function bookingRoutes(path = '/journeys/12345678-1111-4111-8111-123456789abc') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}><MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/journeys/:bookingId" element={<JourneyDetailsPage />} />
+    <Route path="/journeys/recurring/:recurringId" element={<RecurringJourneyDetailsPage />} />
+    <Route path="*" element={<div>Not found</div>} />
+  </Routes></MemoryRouter></QueryClientProvider>);
+}
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+beforeEach(() => { mocks.auth.user = { id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'] }; });
+
+describe('passenger booking experience', () => {
+  it('loads the passenger dashboard from real query responses and shows empty states', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string) => path === 'bookings/upcoming' || path === 'bookings/history' || path === 'recurring-bookings' ? [] : []);
+    renderPage(<DashboardPage />);
+    expect(await screen.findByRole('heading', { name: /Good to have you here, Avery/i })).toBeInTheDocument();
+    expect(await screen.findByText('Nothing on the calendar yet')).toBeInTheDocument();
+    expect(screen.getByText('No repeating rides')).toBeInTheDocument();
+  });
+
+  it('lists upcoming journey results from the booking API', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string) => path === 'bookings/upcoming' ? [booking] : []);
+    renderPage(<JourneysPage />, '/journeys');
+    expect(await screen.findByRole('heading', { name: /Home.*Clinic/ })).toBeInTheDocument();
+  });
+
+  it('shows a loading state while passenger journey queries are pending', () => {
+    mocks.apiRequest.mockImplementation(() => new Promise(() => undefined));
+    renderPage(<DashboardPage />);
+    expect(screen.getByRole('status', { name: 'Loading upcoming rides' })).toBeInTheDocument();
+  });
+
+  it('validates a one-time booking before posting', async () => {
+    renderPage(<BookingFormPage />);
+    await userEvent.click(screen.getByRole('button', { name: /request this ride/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Please correct the highlighted fields');
+    expect(mocks.apiRequest).not.toHaveBeenCalled();
+  });
+
+  it('submits a one-time booking and shows the real booking reference', async () => {
+    mocks.apiRequest.mockResolvedValue(booking);
+    renderPage(<BookingFormPage />);
+    const labels = screen.getAllByLabelText('Location name');
+    await userEvent.type(labels[0], 'Home');
+    await userEvent.type(labels[1], 'Clinic');
+    const latitudes = screen.getAllByLabelText('Latitude');
+    const longitudes = screen.getAllByLabelText('Longitude');
+    fireEvent.change(latitudes[0], { target: { value: '37.7' } });
+    fireEvent.change(longitudes[0], { target: { value: '-122.4' } });
+    fireEvent.change(latitudes[1], { target: { value: '37.8' } });
+    fireEvent.change(longitudes[1], { target: { value: '-122.3' } });
+    const future = new Date(Date.now() + 86_400_000);
+    future.setMinutes(future.getMinutes() - future.getTimezoneOffset());
+    fireEvent.change(screen.getByLabelText('Pickup date and time'), { target: { value: future.toISOString().slice(0, 16) } });
+    await userEvent.click(screen.getByRole('button', { name: /request this ride/i }));
+    expect(await screen.findByText(/is awaiting confirmation/i)).toBeInTheDocument();
+    expect(screen.getByText('#12345678')).toBeInTheDocument();
+    expect(mocks.apiRequest).toHaveBeenCalledWith('bookings', expect.objectContaining({ method: 'POST' }));
+    expect(screen.getByText(/A driver has not been assigned/)).toBeInTheDocument();
+  });
+
+  it('shows useful backend errors when booking creation fails', async () => {
+    mocks.apiRequest.mockRejectedValue(new Error('Scheduled time is not available.'));
+    renderPage(<BookingFormPage />);
+    const labels = screen.getAllByLabelText('Location name');
+    await userEvent.type(labels[0], 'Home');
+    await userEvent.type(labels[1], 'Clinic');
+    const coords = screen.getAllByRole('spinbutton');
+    for (let index = 0; index < 4; index += 1) fireEvent.change(coords[index], { target: { value: index % 2 === 0 ? '37.7' : '-122.4' } });
+    const future = new Date(Date.now() + 86_400_000);
+    future.setMinutes(future.getMinutes() - future.getTimezoneOffset());
+    fireEvent.change(screen.getByLabelText('Pickup date and time'), { target: { value: future.toISOString().slice(0, 16) } });
+    await userEvent.click(screen.getByRole('button', { name: /request this ride/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Scheduled time is not available.');
+  });
+
+  it('validates weekly recurrence and submits supported schedule fields', async () => {
+    renderPage(<RecurringBookingPage />);
+    const labels = screen.getAllByLabelText('Location name');
+    await userEvent.type(labels[0], 'Home');
+    await userEvent.type(labels[1], 'Clinic');
+    const coords = screen.getAllByRole('spinbutton');
+    for (let index = 0; index < 4; index += 1) fireEvent.change(coords[index], { target: { value: index % 2 === 0 ? '37.7' : '-122.4' } });
+    await userEvent.click(screen.getByRole('button', { name: /save recurring schedule/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Select at least one weekday');
+    expect(mocks.apiRequest).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText('Monday'));
+    mocks.apiRequest.mockResolvedValue(recurring);
+    await userEvent.click(screen.getByRole('button', { name: /save recurring schedule/i }));
+    expect(await screen.findByText(/Individual rides will appear as occurrences/)).toBeInTheDocument();
+    const request = mocks.apiRequest.mock.calls.find(([path]) => path === 'recurring-bookings');
+    if (!request) throw new Error('Recurring schedule request was not sent.');
+    const requestOptions = request[1] as RequestInit;
+    const payload = JSON.parse(String(requestOptions.body));
+    expect(payload.frequency).toBe('weekly');
+    expect(payload.weekdays).toContain(0);
+  });
+
+  it('loads upcoming journeys and cancels a booking after confirmation', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string) => path === 'bookings/12345678-1111-4111-8111-123456789abc' ? booking : []);
+    bookingRoutes();
+    expect(await screen.findByRole('heading', { name: 'Ride details' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /cancel booking/i }));
+    const reason = screen.getByLabelText('Reason');
+    await userEvent.type(reason, 'Plans changed');
+    mocks.apiRequest.mockResolvedValue({ ...booking, status: 'cancelled', cancellation_reason: 'Plans changed' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel ride' }));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith(`bookings/${booking.id}/cancel`, expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('pauses/resumes a recurring schedule and can skip one generated occurrence', async () => {
+    const occurrence = { id: 'occ-1', scheduled_at: '2027-01-12T09:00:00Z', status: 'scheduled', cancelled_at: null, cancellation_reason: null };
+    let paused = false;
+    mocks.apiRequest.mockImplementation(async (path: string) => {
+      if (path === 'recurring-bookings') return [{ ...recurring, status: paused ? 'paused' : 'active' }];
+      if (path.endsWith('/occurrences')) return [occurrence];
+      if (path.endsWith('/pause')) { paused = true; return { ...recurring, status: 'paused' }; }
+      if (path.endsWith('/resume')) { paused = false; return { ...recurring, status: 'active' }; }
+      return recurring;
+    });
+    bookingRoutes('/journeys/recurring/recurring-1234');
+    expect(await screen.findByRole('heading', { name: 'Your repeating ride' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pause schedule' }));
+    const pauseDialog = screen.getByRole('alertdialog');
+    await userEvent.click(within(pauseDialog).getByRole('button', { name: 'Pause schedule' }));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith('recurring-bookings/recurring-1234/pause', expect.objectContaining({ method: 'POST' })));
+    const resume = await screen.findByRole('button', { name: 'Resume schedule' });
+    await userEvent.click(resume);
+    const resumeDialog = screen.getByRole('alertdialog');
+    await userEvent.click(within(resumeDialog).getByRole('button', { name: 'Resume schedule' }));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith('recurring-bookings/recurring-1234/resume', expect.objectContaining({ method: 'POST' })));
+    await userEvent.click(screen.getByRole('button', { name: 'Skip this ride' }));
+    await userEvent.type(screen.getByLabelText('Reason'), 'Unavailable');
+    await userEvent.click(screen.getByRole('button', { name: 'Skip occurrence' }));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith('ride-occurrences/occ-1/skip', expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('redirects unauthenticated users from passenger booking routes', async () => {
+    mocks.auth.user = null;
+    renderPage(<Routes><Route path="/login" element={<h1>Sign in</h1>} /><Route element={<ProtectedRoute roles={['passenger']} />}><Route path="/book" element={<BookingFormPage />} /></Route></Routes>, '/book');
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(mocks.apiRequest).not.toHaveBeenCalled();
+  });
+});

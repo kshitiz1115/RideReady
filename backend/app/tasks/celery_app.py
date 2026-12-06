@@ -7,7 +7,7 @@ celery_app = Celery(
     "mobilitymate",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=[],
+    include=["app.tasks.bookings"],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -15,4 +15,10 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    beat_schedule={
+        "generate-booking-occurrences": {
+            "task": "app.tasks.bookings.generate_recurring_occurrences",
+            "schedule": settings.booking_occurrence_generation_interval_seconds,
+        },
+    },
 )

@@ -11,6 +11,7 @@ interface AuthContextValue {
   logout(): Promise<void>;
   hasRole(...roles: AuthUser['roles']): boolean;
   apiRequest<T>(path: string, init?: RequestInit): Promise<T>;
+  apiBlob(path: string): Promise<Blob>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -62,9 +63,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!accessToken) return Promise.reject(new Error('Your session has expired. Please sign in again.'));
     return authService.authenticated<T>(accessToken, path, setAccessToken, init);
   }, [accessToken]);
+  const apiBlob = useCallback((path: string) => {
+    if (!accessToken) return Promise.reject(new Error('Your session has expired. Please sign in again.'));
+    return authService.authenticatedBlob(accessToken, path, setAccessToken);
+  }, [accessToken]);
 
-  const value = useMemo(() => ({ user, accessToken, loading, login, register, logout, hasRole, apiRequest }),
-    [user, accessToken, loading, login, register, logout, hasRole, apiRequest]);
+  const value = useMemo(() => ({ user, accessToken, loading, login, register, logout, hasRole, apiRequest, apiBlob }),
+    [user, accessToken, loading, login, register, logout, hasRole, apiRequest, apiBlob]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { ApiRequestError } from '../lib/api';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -12,12 +13,14 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const passwordIsValid = password.length >= 12 && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password) && /[^A-Za-z0-9]/.test(password);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
+    setFieldErrors({});
     if (!fullName.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Enter your name and a valid email address.'); return;
     }
@@ -31,7 +34,12 @@ export function RegisterPage() {
       await register({ full_name: fullName.trim(), email: email.trim(), phone_number: phone.trim(), password });
       navigate('/dashboard', { replace: true });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to create your account. Please try again.');
+      if (cause instanceof ApiRequestError && Object.keys(cause.fields).length > 0) {
+        setFieldErrors(cause.fields);
+        setError(cause.message);
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Unable to create your account. Please try again.');
+      }
     } finally { setBusy(false); }
   }
 
@@ -47,7 +55,8 @@ export function RegisterPage() {
           <label htmlFor="register-email">Email</label>
           <input id="register-email" name="email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
           <label htmlFor="register-phone">Phone number</label>
-          <input id="register-phone" name="phone" type="tel" autoComplete="tel" placeholder="+1 415 555 0100" required value={phone} onChange={(event) => setPhone(event.target.value)} />
+          <input id="register-phone" name="phone" type="tel" autoComplete="tel" placeholder="+1 415 555 0100" required value={phone} onChange={(event) => setPhone(event.target.value)} aria-invalid={Boolean(fieldErrors.phone_number)} aria-describedby={fieldErrors.phone_number ? 'register-phone-error' : undefined} />
+          {fieldErrors.phone_number && <small id="register-phone-error" className="form-error">{fieldErrors.phone_number}</small>}
           <label htmlFor="register-password">Password</label>
           <div className="password-field">
             <input id="register-password" name="password" type={visible ? 'text' : 'password'} autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="password-hint" />

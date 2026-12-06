@@ -65,6 +65,8 @@ class VerificationStatus(StrEnum):
     VERIFIED = "verified"
     REJECTED = "rejected"
     EXPIRED = "expired"
+    UNDER_REVIEW = "under_review"
+    SUSPENDED = "suspended"
 
 
 class BackgroundCheckStatus(StrEnum):
@@ -81,6 +83,9 @@ class VerificationDocumentType(StrEnum):
     IDENTITY = "identity"
     BACKGROUND_CHECK = "background_check"
     OTHER = "other"
+    VEHICLE_REGISTRATION = "vehicle_registration"
+    VEHICLE_INSURANCE = "vehicle_insurance"
+    POLLUTION_CERTIFICATE = "pollution_certificate"
 
 
 class VehicleCapabilityCode(StrEnum):
@@ -93,6 +98,9 @@ class VehicleCapabilityCode(StrEnum):
     HEARING_ASSISTANCE = "hearing_assistance"
     OXYGEN_STORAGE = "oxygen_storage"
     OTHER = "other"
+    STEP_FREE_ENTRY = "step_free_entry"
+    ASSISTED_ENTRY = "assisted_entry"
+    EXTRA_LUGGAGE_SPACE = "extra_luggage_space"
 
 
 class BookingStatus(StrEnum):
@@ -106,6 +114,7 @@ class BookingStatus(StrEnum):
 class RecurrenceFrequency(StrEnum):
     DAILY = "daily"
     WEEKLY = "weekly"
+    MONTHLY = "monthly"
     CUSTOM = "custom"
 
 

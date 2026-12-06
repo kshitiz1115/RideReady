@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import computed_field, model_validator
@@ -30,6 +31,11 @@ class Settings(BaseSettings):
     auth_cookie_path: str = "/api/v1/auth"
     auth_rate_limit: int = 10
     auth_rate_window_seconds: int = 60
+    driver_document_storage_path: Path = Path("../var/driver-documents")
+    driver_document_max_bytes: int = 10 * 1024 * 1024
+    booking_occurrence_horizon_days: int = 60
+    booking_cancellation_cutoff_minutes: int = 60
+    booking_occurrence_generation_interval_seconds: int = 900
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
@@ -37,6 +43,11 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET_KEY must contain at least 32 bytes.")
         if self.environment.lower() in {"production", "prod"} and not self.auth_cookie_secure:
             raise ValueError("AUTH_COOKIE_SECURE must be enabled in production.")
+        if self.driver_document_max_bytes <= 0:
+            raise ValueError("DRIVER_DOCUMENT_MAX_BYTES must be greater than zero.")
+        if (self.booking_occurrence_horizon_days < 1 or self.booking_cancellation_cutoff_minutes < 0
+                or self.booking_occurrence_generation_interval_seconds < 60):
+            raise ValueError("Booking scheduling settings are out of range.")
         return self
 
     @computed_field

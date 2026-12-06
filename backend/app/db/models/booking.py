@@ -45,6 +45,7 @@ class Booking(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("fare_amount IS NULL OR fare_amount >= 0", name="nonnegative_fare"),
         CheckConstraint("fare_currency ~ '^[A-Z]{3}$'", name="valid_fare_currency"),
+        CheckConstraint("passenger_count BETWEEN 1 AND 12", name="valid_passenger_count"),
         Index("ix_bookings_passenger_scheduled", "passenger_profile_id", "scheduled_at"),
         Index("ix_bookings_driver_scheduled", "driver_profile_id", "scheduled_at"),
         Index("ix_bookings_status_scheduled", "status", "scheduled_at"),
@@ -76,8 +77,12 @@ class Booking(TimestampMixin, Base):
     )
     fare_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     fare_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    passenger_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
+    accessibility_requirements: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    special_assistance_instructions: Mapped[str | None] = mapped_column(String(1000))
     passenger_notes: Mapped[str | None] = mapped_column(String(1000))
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500))
 
     passenger_profile: Mapped["PassengerProfile"] = relationship(back_populates="bookings")
     driver_profile: Mapped["DriverProfile | None"] = relationship(back_populates="bookings")
@@ -91,6 +96,7 @@ class RecurringBooking(TimestampMixin, Base):
         CheckConstraint("interval_count > 0", name="positive_interval_count"),
         CheckConstraint("ends_on IS NULL OR ends_on >= starts_on", name="valid_recurrence_date_range"),
         CheckConstraint("cancellation_cutoff_minutes >= 0", name="nonnegative_cancellation_cutoff"),
+        CheckConstraint("passenger_count BETWEEN 1 AND 12", name="valid_passenger_count"),
         CheckConstraint(
             "weekdays IS NULL OR (0 <= ALL(weekdays) AND 6 >= ALL(weekdays))",
             name="weekdays_in_range",
@@ -99,6 +105,7 @@ class RecurringBooking(TimestampMixin, Base):
             "(frequency = 'daily' AND weekdays IS NULL AND custom_rule IS NULL) OR "
             "(frequency = 'weekly' AND weekdays IS NOT NULL AND cardinality(weekdays) > 0 "
             "AND custom_rule IS NULL) OR "
+            "(frequency = 'monthly' AND weekdays IS NULL AND custom_rule IS NULL) OR "
             "(frequency = 'custom' AND custom_rule IS NOT NULL AND weekdays IS NULL)",
             name="frequency_has_matching_schedule_config",
         ),
@@ -122,7 +129,7 @@ class RecurringBooking(TimestampMixin, Base):
     )
     interval_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
     weekdays: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger))
-    custom_rule: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    custom_rule: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     starts_on: Mapped[date] = mapped_column(Date, nullable=False)
     ends_on: Mapped[date | None] = mapped_column(Date)
     local_time: Mapped[time] = mapped_column(Time(timezone=False), nullable=False)
@@ -142,6 +149,9 @@ class RecurringBooking(TimestampMixin, Base):
     )
     fare_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     fare_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    passenger_count: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1)
+    accessibility_requirements: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    special_assistance_instructions: Mapped[str | None] = mapped_column(String(1000))
     cancellation_cutoff_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cancel_future_occurrences: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -191,6 +201,8 @@ class RideOccurrence(TimestampMixin, Base):
     )
     pickup_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500))
 
     recurring_booking: Mapped[RecurringBooking] = relationship(back_populates="occurrences")
     driver_profile: Mapped["DriverProfile | None"] = relationship(back_populates="ride_occurrences")

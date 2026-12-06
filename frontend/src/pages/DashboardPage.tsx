@@ -1,20 +1,32 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { BookingCard, EmptyState, ErrorState, LoadingState, RecurringCard } from '../features/bookings/components';
+import { useBookingHistory, useRecurringBookings, useUpcomingBookings } from '../features/bookings/api';
 
 export function DashboardPage() {
   const { user } = useAuth();
-  return (
-    <section className="dashboard-page section-wrap" aria-labelledby="dashboard-title">
-      <div className="dashboard-heading">
-        <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR MOBILITY SPACE</p><h1 id="dashboard-title">Good to have you here{user ? `, ${user.full_name.split(' ')[0]}` : ''}.</h1><p>Consider this your starting point. Your personal mobility tools will live here as the platform grows.</p></div>
-        <div className="date-chip"><span aria-hidden="true">◷</span> Your dashboard</div>
-      </div>
-      <div className="dashboard-grid">
-        <article className="dashboard-card welcome-card"><div className="welcome-orbit" aria-hidden="true">↗</div><p className="card-kicker">A FRESH START</p><h2>Your next journey<br />starts with a plan.</h2><p>MobilityMate is being built to help you make travel decisions that feel right for you.</p><Link className="button button-primary" to="/">Discover MobilityMate <span aria-hidden="true">→</span></Link></article>
-        <article className="dashboard-card"><div className="card-icon icon-green" aria-hidden="true">⌖</div><p className="card-kicker">JOURNEY PLANNING</p><h3>Find your way, your way.</h3><p>Accessible journey planning is part of what we're building next.</p><span className="status-pill">Coming soon</span></article>
-        <article className="dashboard-card"><div className="card-icon icon-peach" aria-hidden="true">♡</div><p className="card-kicker">YOUR PREFERENCES</p><h3>Make it yours.</h3><p>Your preferences will help shape a more personal mobility experience.</p><span className="status-pill">Coming soon</span></article>
-      </div>
-      <p className="dashboard-note"><span aria-hidden="true">✳</span> This foundation is ready for the next chapter of MobilityMate.</p>
-    </section>
-  );
+  const passenger = user?.roles.includes('passenger') ?? false;
+  const upcoming = useUpcomingBookings(passenger);
+  const history = useBookingHistory(passenger);
+  const recurring = useRecurringBookings(passenger);
+
+  if (!passenger) return <section className="dashboard-page section-wrap"><header className="booking-page-heading"><p className="eyebrow">YOUR MOBILITY SPACE</p><h1>Welcome, {user?.full_name.split(' ')[0]}.</h1><p>Your account tools are available from the navigation.</p></header>{user?.roles.includes('driver') && <Link className="button button-primary" to="/driver">Open driver portal</Link>}</section>;
+
+  const upcomingRide = upcoming.data?.[0];
+  const recent = (history.data ?? []).slice(0, 2);
+  return <section className="dashboard-page section-wrap" aria-labelledby="dashboard-title">
+    <div className="dashboard-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR MOBILITY SPACE</p><h1 id="dashboard-title">Good to have you here, {user?.full_name.split(' ')[0]}.</h1><p>Plan ahead, save a routine, or pick up where you left off.</p></div><div className="date-chip">Your dashboard</div></div>
+    <div className="passenger-quick-actions"><Link className="button button-primary" to="/book">Book a ride <span aria-hidden="true">→</span></Link><Link className="button button-secondary" to="/book/recurring">Set a recurring ride</Link><Link className="text-link" to="/journeys">View all journeys <span aria-hidden="true">→</span></Link></div>
+    <div className="passenger-dashboard-grid">
+      <section className="passenger-dashboard-panel next-ride-panel"><div className="passenger-panel-heading"><div><p className="card-kicker">NEXT UP</p><h2>Your upcoming ride</h2></div><Link to="/journeys">See all</Link></div>
+        {upcoming.isLoading ? <LoadingState label="Loading upcoming rides" /> : upcoming.isError ? <ErrorState error={upcoming.error} retry={() => void upcoming.refetch()} /> : upcomingRide ? <BookingCard booking={upcomingRide} /> : <EmptyState title="Nothing on the calendar yet" detail="When you request a ride, you’ll find it here." action={<Link className="text-link" to="/book">Plan a ride →</Link>} />}
+      </section>
+      <section className="passenger-dashboard-panel"><div className="passenger-panel-heading"><div><p className="card-kicker">REPEAT WITH EASE</p><h2>Recurring schedules</h2></div><Link to="/journeys?tab=recurring">Manage</Link></div>
+        {recurring.isLoading ? <LoadingState label="Loading recurring schedules" /> : recurring.isError ? <ErrorState error={recurring.error} retry={() => void recurring.refetch()} /> : recurring.data?.length ? <div className="journey-list">{recurring.data.slice(0, 2).map((schedule) => <RecurringCard key={schedule.id} schedule={schedule} />)}</div> : <EmptyState title="No repeating rides" detail="Create a schedule for a journey you make regularly." action={<Link className="text-link" to="/book/recurring">Create a schedule →</Link>} />}
+      </section>
+      <section className="passenger-dashboard-panel passenger-history-panel"><div className="passenger-panel-heading"><div><p className="card-kicker">RECENTLY</p><h2>Recent booking history</h2></div><Link to="/journeys?tab=past">View history</Link></div>
+        {history.isLoading ? <LoadingState label="Loading booking history" /> : history.isError ? <ErrorState error={history.error} retry={() => void history.refetch()} /> : recent.length ? <div className="journey-list">{recent.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <EmptyState title="Your journey history starts here" detail="Completed and cancelled ride requests will be kept here for reference." />}
+      </section>
+    </div>
+  </section>;
 }

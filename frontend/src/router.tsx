@@ -5,6 +5,12 @@ import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import { DriverPortalPage } from './pages/DriverPortalPage';
+import { AdminDriversPage } from './pages/AdminDriversPage';
+import { BookingFormPage } from './features/bookings/BookingFormPage';
+import { RecurringBookingPage } from './features/bookings/RecurringBookingPage';
+import { JourneysPage } from './pages/JourneysPage';
+import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './pages/JourneyDetailsPage';
 
 export const router = createBrowserRouter([
   {
@@ -16,6 +22,15 @@ export const router = createBrowserRouter([
       { element: <ProtectedRoute roles={['passenger', 'driver', 'caregiver', 'admin']} />, children: [
         { path: '/dashboard', element: <DashboardPage /> },
       ] },
+      { element: <ProtectedRoute roles={['passenger']} />, children: [
+        { path: '/book', element: <BookingFormPage /> },
+        { path: '/book/recurring', element: <RecurringBookingPage /> },
+        { path: '/journeys', element: <JourneysPage /> },
+        { path: '/journeys/recurring/:recurringId', element: <RecurringJourneyDetailsPage /> },
+        { path: '/journeys/:bookingId', element: <JourneyDetailsPage /> },
+      ] },
+      { element: <ProtectedRoute />, children: [{ path: '/driver', element: <DriverPortalPage /> }] },
+      { element: <ProtectedRoute roles={['admin']} />, children: [{ path: '/admin/drivers', element: <AdminDriversPage /> }] },
     ],
   },
 ]);

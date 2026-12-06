@@ -66,6 +66,8 @@ def test_duplicate_email_and_phone_are_conflicts(client):
 def test_invalid_email_phone_and_weak_password_are_rejected(client, payload):
     response = register(client, **payload)
     assert response.status_code == 422
+    if "phone_number" in payload:
+        assert response.json()["error"]["fields"]["phone_number"].startswith("Enter a valid phone number")
     if "password" in payload:
         assert payload["password"] not in response.text
 
@@ -95,7 +97,10 @@ def test_login_issues_short_access_token_and_httponly_refresh_cookie(client, db_
     csrf_cookie_header = next(header.lower() for header in set_cookies if header.startswith("mobilitymate_csrf="))
     assert "httponly" in refresh_cookie_header and "path=/api/v1/auth" in refresh_cookie_header
     assert "httponly" not in csrf_cookie_header and "path=/;" in csrf_cookie_header
-    stored_session = db_session.scalar(select(RefreshTokenSession))
+    user = db_session.scalar(select(User).where(User.email == "passenger@example.com"))
+    stored_session = db_session.scalar(select(RefreshTokenSession).where(
+        RefreshTokenSession.user_id == user.id, RefreshTokenSession.token_hash == token_hash(cookie),
+    ))
     assert stored_session is not None and stored_session.token_hash == token_hash(cookie)
     assert cookie != stored_session.token_hash
     session = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {response.json()['access_token']}"})
@@ -126,7 +131,12 @@ def test_refresh_rotation_reuse_detection_revokes_family(client, db_session):
     current_refresh = client.cookies.get("mobilitymate_refresh")
     current_csrf = client.cookies.get("mobilitymate_csrf")
     assert current_refresh != old_refresh
-    assert db_session.query(RefreshTokenSession).count() == 2
+    user = db_session.scalar(select(User).where(User.email == "passenger@example.com"))
+    original_session = db_session.scalar(select(RefreshTokenSession).where(
+        RefreshTokenSession.user_id == user.id, RefreshTokenSession.token_hash == token_hash(old_refresh),
+    ))
+    family_id = original_session.family_id
+    assert db_session.query(RefreshTokenSession).filter_by(family_id=family_id).count() == 2
     reused = client.post("/api/v1/auth/refresh", headers={
         "Cookie": f"mobilitymate_refresh={old_refresh}; mobilitymate_csrf={old_csrf}",
         "X-CSRF-Token": old_csrf,
@@ -137,7 +147,7 @@ def test_refresh_rotation_reuse_detection_revokes_family(client, db_session):
         "X-CSRF-Token": current_csrf,
     })
     assert latest.status_code == 401
-    rows = db_session.scalars(select(RefreshTokenSession)).all()
+    rows = db_session.scalars(select(RefreshTokenSession).where(RefreshTokenSession.family_id == family_id)).all()
     assert all(row.revoked_at is not None for row in rows)
 
 
@@ -147,10 +157,15 @@ def test_refresh_requires_csrf_and_logout_revokes_session(client, db_session):
     denied = client.post("/api/v1/auth/refresh")
     assert denied.status_code == 403
     csrf = client.cookies.get("mobilitymate_csrf")
+    refresh = client.cookies.get("mobilitymate_refresh")
     logout = client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
     assert logout.status_code == 204
     assert "mobilitymate_refresh" not in client.cookies
-    assert db_session.scalar(select(RefreshTokenSession)).revoked_at is not None
+    user = db_session.scalar(select(User).where(User.email == "passenger@example.com"))
+    stored_session = db_session.scalar(select(RefreshTokenSession).where(
+        RefreshTokenSession.user_id == user.id, RefreshTokenSession.token_hash == token_hash(refresh),
+    ))
+    assert stored_session.revoked_at is not None
     assert client.post("/api/v1/auth/refresh", headers={"X-CSRF-Token": csrf}).status_code == 401
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
 
@@ -309,6 +324,15 @@ def test_driver_role_requires_admin_onboarding_and_approval(client, db_session):
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {candidate_token}"}).json()["roles"] == ["passenger"]
 
     profile_id = created.json()["id"]
+    completed_application = client.patch("/api/v1/drivers/me/application", headers={
+        "Authorization": f"Bearer {candidate_token}",
+    }, json={
+        "legal_name": "Avery Passenger", "address": "20 Main Street, Sample City", "date_of_birth": "1988-07-12",
+        "licence_number": "TEST-LICENCE-22", "licence_issuing_country": "US", "licence_expiry": "2028-12-31",
+        "years_experience": 12, "emergency_contact_name": "Sam Passenger", "emergency_contact_phone": "+14155550124",
+    })
+    assert completed_application.status_code == 200, completed_application.text
+    assert completed_application.json()["legal_name"] == "Avery Passenger"
     incomplete = client.post(f"/api/v1/admin/drivers/{profile_id}/decision", json={
         "verification_status": "verified", "background_status": "pending",
     }, headers={"Authorization": f"Bearer {admin_token}"})
