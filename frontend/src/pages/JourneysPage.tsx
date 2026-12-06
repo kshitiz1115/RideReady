@@ -29,7 +29,7 @@ export function JourneysPage() {
 
   return <section className="booking-page section-wrap" aria-labelledby="journeys-title">
     <header className="booking-page-heading"><p className="eyebrow"><span className="eyebrow-dot" /> YOUR TRAVEL, TOGETHER</p><h1 id="journeys-title">My journeys</h1><p>View upcoming rides, past requests, and recurring schedules in one place.</p></header>
-    <div className="journey-page-actions"><Link className="button button-primary" to="/book">Book a ride <span aria-hidden="true">→</span></Link><Link className="button button-secondary" to="/book/recurring">Set a recurring ride</Link></div>
+    <div className="journey-page-actions"><Link className="button button-primary" to="/book">Book a ride <span aria-hidden="true">→</span></Link><Link className="button button-secondary" to="/book/recurring">Set a recurring ride</Link><Link className="text-link" to="/passenger/assignments">Track assignments →</Link></div>
     <div className="journey-tabs" role="tablist" aria-label="Journey categories">
       {([['upcoming', 'Upcoming'], ['past', 'Past & cancelled'], ['recurring', 'Recurring']] as const).map(([value, label], index) => <button key={value} id={`tab-${value}`} role="tab" tabIndex={tab === value ? 0 : -1} aria-selected={tab === value} aria-controls="journey-panel" onKeyDown={(event) => handleTabKeyDown(event, index)} onClick={() => selectTab(value)}>{label}</button>)}
     </div>

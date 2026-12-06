@@ -12,6 +12,7 @@ import { RecurringBookingPage } from './features/bookings/RecurringBookingPage';
 import { JourneysPage } from './pages/JourneysPage';
 import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './pages/JourneyDetailsPage';
 import { DriverAssignmentDetailsPage, DriverAssignmentsPage, DriverDashboardPage, DriverOffersPage } from './features/driver-portal/DriverPortalPages';
+import { AdminAssignmentHistoryPage, AdminMatchingDetailPage, AdminMatchingPage, PassengerAssignmentDetailsPage, PassengerAssignmentsPage } from './features/assignments/AssignmentPages';
 
 export const router = createBrowserRouter([
   {
@@ -27,6 +28,8 @@ export const router = createBrowserRouter([
         { path: '/book', element: <BookingFormPage /> },
         { path: '/book/recurring', element: <RecurringBookingPage /> },
         { path: '/journeys', element: <JourneysPage /> },
+        { path: '/passenger/assignments', element: <PassengerAssignmentsPage /> },
+        { path: '/passenger/assignments/:targetType/:targetId', element: <PassengerAssignmentDetailsPage /> },
         { path: '/journeys/recurring/:recurringId', element: <RecurringJourneyDetailsPage /> },
         { path: '/journeys/:bookingId', element: <JourneyDetailsPage /> },
       ] },
@@ -37,7 +40,12 @@ export const router = createBrowserRouter([
         { path: '/driver/assignments', element: <DriverAssignmentsPage /> },
         { path: '/driver/assignments/:assignmentId', element: <DriverAssignmentDetailsPage /> },
       ] },
-      { element: <ProtectedRoute roles={['admin']} />, children: [{ path: '/admin/drivers', element: <AdminDriversPage /> }] },
+      { element: <ProtectedRoute roles={['admin']} />, children: [
+        { path: '/admin/drivers', element: <AdminDriversPage /> },
+        { path: '/admin/matching', element: <AdminMatchingPage /> },
+        { path: '/admin/matching/:targetType/:targetId', element: <AdminMatchingDetailPage /> },
+        { path: '/admin/assignments', element: <AdminAssignmentHistoryPage /> },
+      ] },
     ],
   },
 ]);
