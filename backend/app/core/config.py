@@ -1,6 +1,7 @@
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import computed_field
+from pydantic import computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -18,6 +19,25 @@ class Settings(BaseSettings):
     postgres_user: str = "mobilitymate"
     postgres_password: str
     redis_url: str = "redis://localhost:6379/0"
+    jwt_secret_key: str
+    jwt_issuer: str = "mobilitymate-api"
+    jwt_audience: str = "mobilitymate-client"
+    access_token_minutes: int = 10
+    refresh_token_days: int = 30
+    auth_cookie_secure: bool = True
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    auth_cookie_domain: str | None = None
+    auth_cookie_path: str = "/api/v1/auth"
+    auth_rate_limit: int = 10
+    auth_rate_window_seconds: int = 60
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        if len(self.jwt_secret_key.encode("utf-8")) < 32:
+            raise ValueError("JWT_SECRET_KEY must contain at least 32 bytes.")
+        if self.environment.lower() in {"production", "prod"} and not self.auth_cookie_secure:
+            raise ValueError("AUTH_COOKIE_SECURE must be enabled in production.")
+        return self
 
     @computed_field
     @property

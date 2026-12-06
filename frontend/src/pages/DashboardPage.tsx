@@ -1,10 +1,12 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
 
 export function DashboardPage() {
+  const { user } = useAuth();
   return (
     <section className="dashboard-page section-wrap" aria-labelledby="dashboard-title">
       <div className="dashboard-heading">
-        <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR MOBILITY SPACE</p><h1 id="dashboard-title">Good to have you here.</h1><p>Consider this your starting point. Your personal mobility tools will live here as the platform grows.</p></div>
+        <div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR MOBILITY SPACE</p><h1 id="dashboard-title">Good to have you here{user ? `, ${user.full_name.split(' ')[0]}` : ''}.</h1><p>Consider this your starting point. Your personal mobility tools will live here as the platform grows.</p></div>
         <div className="date-chip"><span aria-hidden="true">◷</span> Your dashboard</div>
       </div>
       <div className="dashboard-grid">

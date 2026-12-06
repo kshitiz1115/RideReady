@@ -1,9 +1,13 @@
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import auth_rate_limit
 from app.core.config import get_settings
+from app.db.dependencies import get_db
 from app.db.session import engine
+from app.main import app
 
 
 @pytest.fixture
@@ -30,3 +34,15 @@ def db_session():
             session.close()
             if transaction.is_active:
                 transaction.rollback()
+
+
+@pytest.fixture
+def client(db_session):
+    def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[auth_rate_limit] = lambda: None
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()

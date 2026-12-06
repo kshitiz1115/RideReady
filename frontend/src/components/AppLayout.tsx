@@ -1,6 +1,22 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useAuth } from '../auth/AuthContext';
 
 export function AppLayout() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [logoutError, setLogoutError] = useState('');
+
+  async function signOut() {
+    setLogoutError('');
+    try {
+      await logout();
+      navigate('/', { replace: true });
+    } catch {
+      setLogoutError('Sign out could not reach the service. Please try again.');
+    }
+  }
+
   return (
     <div className="min-h-screen">
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -11,10 +27,13 @@ export function AppLayout() {
         </NavLink>
         <nav aria-label="Main navigation" className="main-nav">
           <NavLink to="/" end>Home</NavLink>
-          <NavLink to="/dashboard">Dashboard</NavLink>
+          {user ? <NavLink to="/dashboard">Dashboard</NavLink> : <NavLink to="/login">Sign in</NavLink>}
         </nav>
-        <a className="header-action" href="/dashboard">Get started <span aria-hidden="true">→</span></a>
+        {user
+          ? <button className="header-action nav-button" type="button" onClick={signOut}>Sign out</button>
+          : <NavLink className="header-action" to="/register">Get started <span aria-hidden="true">→</span></NavLink>}
       </header>
+      {logoutError && <p className="logout-error" role="alert">{logoutError}</p>}
       <main id="main-content"><Outlet /></main>
       <footer className="site-footer"><span>MobilityMate</span><span>Movement should work for everyone.</span></footer>
     </div>

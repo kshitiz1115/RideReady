@@ -11,6 +11,7 @@ from app.db.models.enums import AccountStatus, UserRole, enum_type
 
 if TYPE_CHECKING:
     from app.db.models.accessibility import CaregiverRelationship, PassengerProfile
+    from app.db.models.auth import RefreshTokenSession
     from app.db.models.billing import Subscription
     from app.db.models.driver import DriverProfile
 
@@ -47,6 +48,9 @@ class User(TimestampMixin, Base):
         back_populates="caregiver", foreign_keys="CaregiverRelationship.caregiver_user_id"
     )
     subscriptions: Mapped[list["Subscription"]] = relationship(back_populates="user")
+    refresh_token_sessions: Mapped[list["RefreshTokenSession"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
+    )
 
     @validates("email")
     def normalize_email(self, _: str, value: str) -> str:

@@ -5,6 +5,7 @@ from app.db.models.accessibility import (
     CaregiverRelationship,
     PassengerProfile,
 )
+from app.db.models.auth import RefreshTokenSession
 from app.db.models.billing import Invoice, PaymentTransaction, Subscription, SubscriptionPlan
 from app.db.models.booking import Booking, RecurringBooking, RideOccurrence
 from app.db.models.driver import DriverProfile, DriverVerificationDocument
@@ -23,6 +24,7 @@ __all__ = [
     "PassengerProfile",
     "PaymentTransaction",
     "RecurringBooking",
+    "RefreshTokenSession",
     "RideOccurrence",
     "Subscription",
     "SubscriptionPlan",
