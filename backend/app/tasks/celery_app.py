@@ -7,7 +7,7 @@ celery_app = Celery(
     "mobilitymate",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.tasks.bookings", "app.tasks.matching"],
+    include=["app.tasks.bookings", "app.tasks.matching", "app.tasks.billing"],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -23,6 +23,10 @@ celery_app.conf.update(
         "process-pending-ride-matching": {
             "task": "app.tasks.matching.process_pending_rides",
             "schedule": settings.matching_generation_interval_seconds,
+        },
+        "process-subscription-renewals": {
+            "task": "app.tasks.billing.process_due_renewals",
+            "schedule": settings.billing_renewal_interval_seconds,
         },
     },
 )

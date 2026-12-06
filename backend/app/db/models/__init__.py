@@ -7,7 +7,15 @@ from app.db.models.accessibility import (
 )
 from app.db.models.assignment import AssignmentStatusEvent, RideAssignment
 from app.db.models.auth import RefreshTokenSession
-from app.db.models.billing import Invoice, PaymentTransaction, Subscription, SubscriptionPlan
+from app.db.models.billing import (
+    BillingAuditEvent,
+    Invoice,
+    PaymentTransaction,
+    Subscription,
+    SubscriptionMember,
+    SubscriptionPlan,
+    SubscriptionUsage,
+)
 from app.db.models.booking import Booking, RecurringBooking, RideOccurrence
 from app.db.models.driver import (
     DriverAuditEvent,
@@ -23,6 +31,7 @@ from app.db.models.vehicle import Vehicle, VehicleCapability, vehicle_capability
 __all__ = [
     "AccessibilityRequirement",
     "AssignmentStatusEvent",
+    "BillingAuditEvent",
     "Booking",
     "CaregiverRelationship",
     "DriverAuditEvent",
@@ -39,7 +48,9 @@ __all__ = [
     "RideAssignment",
     "RideOccurrence",
     "Subscription",
+    "SubscriptionMember",
     "SubscriptionPlan",
+    "SubscriptionUsage",
     "TrustedContact",
     "User",
     "UserRoleAssignment",

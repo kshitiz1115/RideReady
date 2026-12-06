@@ -22,6 +22,7 @@ from app.schemas.bookings import (
     RecurringBookingRead,
     RecurringBookingWrite,
 )
+from app.services.billing import release_usage
 from app.services.bookings import (
     booking_read,
     cancel_booking,
@@ -106,7 +107,9 @@ def booking_history(user: User = Depends(passenger_user), db: Session = Depends(
         .where(
             Booking.passenger_profile_id == passenger.id,
             (Booking.scheduled_at < datetime.now(UTC))
-            | Booking.status.in_([BookingStatus.CANCELLED, BookingStatus.COMPLETED, BookingStatus.NO_SHOW]),
+            | Booking.status.in_(
+                [BookingStatus.CANCELLED, BookingStatus.COMPLETED, BookingStatus.NO_SHOW]
+            ),
         )
         .order_by(Booking.scheduled_at.desc())
     ).all()
@@ -239,6 +242,7 @@ def cancel_recurring(
             occurrence.cancelled_at = datetime.now(UTC)
             occurrence.cancellation_reason = data.reason
             cancel_ride_assignments(db, "occurrence", occurrence.id, data.reason)
+            release_usage(db, occurrence_id=occurrence.id)
     db.commit()
     db.refresh(item)
     return item
@@ -287,6 +291,7 @@ def mutate_occurrence(
     occurrence.cancelled_at = now
     occurrence.cancellation_reason = f"Skipped: {reason}" if skip else reason
     cancel_ride_assignments(db, "occurrence", occurrence.id, occurrence.cancellation_reason)
+    release_usage(db, occurrence_id=occurrence.id)
     db.commit()
     db.refresh(occurrence)
     return occurrence
@@ -330,6 +335,7 @@ def admin_cancel_occurrence(
     occurrence.cancelled_at = datetime.now(UTC)
     occurrence.cancellation_reason = data.reason
     cancel_ride_assignments(db, "occurrence", occurrence.id, data.reason)
+    release_usage(db, occurrence_id=occurrence.id)
     db.commit()
     db.refresh(occurrence)
     return occurrence

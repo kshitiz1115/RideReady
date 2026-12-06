@@ -27,6 +27,7 @@ class BookingWrite(BaseModel):
     accessibility_requirements: list[dict[str, Any]] = Field(default_factory=list)
     special_assistance_instructions: str | None = Field(default=None, max_length=1000)
     notes: str | None = Field(default=None, max_length=1000)
+    subscription_id: UUID | None = None
 
     @field_validator("scheduled_at")
     @classmethod
@@ -53,6 +54,7 @@ class RecurringBookingWrite(BaseModel):
     accessibility_requirements: list[dict[str, Any]] = Field(default_factory=list)
     special_assistance_instructions: str | None = Field(default=None, max_length=1000)
     cancellation_cutoff_minutes: int = Field(default=0, ge=0, le=10080)
+    subscription_id: UUID | None = None
 
     @model_validator(mode="after")
     def recurrence_shape(self):
@@ -99,6 +101,7 @@ class BookingRead(BaseModel):
     special_assistance_instructions: str | None
     notes: str | None
     cancellation_reason: str | None
+    subscription_id: UUID | None = None
 
 
 class CancelWrite(BaseModel):
@@ -120,6 +123,7 @@ class RecurringBookingRead(BaseModel):
     pickup_label: str
     dropoff_label: str
     passenger_count: int
+    subscription_id: UUID | None = None
 
 
 class OccurrenceRead(BaseModel):

@@ -17,6 +17,7 @@ from app.db.models.enums import (
     RideOccurrenceStatus,
 )
 from app.schemas.bookings import BookingRead, BookingWrite, Coordinates, RecurringBookingWrite
+from app.services.billing import release_usage, subscription_for_ride
 from app.services.matching import cancel_ride_assignments
 
 
@@ -53,6 +54,7 @@ def booking_read(db: Session, booking: Booking) -> BookingRead:
         special_assistance_instructions=booking.special_assistance_instructions,
         notes=booking.passenger_notes,
         cancellation_reason=booking.cancellation_reason,
+        subscription_id=booking.subscription_id,
     )
 
 
@@ -62,8 +64,11 @@ def create_booking(db: Session, passenger: PassengerProfile, data: BookingWrite)
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, "Ride must be scheduled at least 5 minutes ahead."
         )
+    if data.subscription_id:
+        subscription_for_ride(db, data.subscription_id, passenger.user_id)
     booking = Booking(
         passenger_profile_id=passenger.id,
+        subscription_id=data.subscription_id,
         status=BookingStatus.REQUESTED,
         scheduled_at=data.scheduled_at.astimezone(UTC),
         pickup_label=data.pickup_label.strip(),
@@ -88,8 +93,11 @@ def create_recurring(
         ZoneInfo(data.timezone_name)
     except ZoneInfoNotFoundError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown IANA timezone.") from exc
+    if data.subscription_id:
+        subscription_for_ride(db, data.subscription_id, passenger.user_id)
     return RecurringBooking(
         passenger_profile_id=passenger.id,
+        subscription_id=data.subscription_id,
         frequency=data.frequency,
         interval_count=data.interval_count,
         weekdays=sorted(data.weekdays) if data.weekdays else None,
@@ -139,6 +147,7 @@ def update_recurring(
         "accessibility_requirements",
         "special_assistance_instructions",
         "cancellation_cutoff_minutes",
+        "subscription_id",
     ):
         setattr(rule, field, getattr(replacement, field))
 
@@ -289,4 +298,5 @@ def cancel_booking(db: Session, booking: Booking, reason: str, *, override: bool
     booking.cancelled_at = now
     booking.cancellation_reason = reason.strip()
     cancel_ride_assignments(db, "booking", booking.id, reason)
+    release_usage(db, booking_id=booking.id)
     db.commit()

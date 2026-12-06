@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     matching_generation_interval_seconds: int = 60
     matching_distance_weight: float = 1.0
     matching_location_max_age_minutes: int = 120
+    billing_payment_provider: Literal["simulated"] = "simulated"
+    billing_simulated_outcome: Literal["succeeded", "failed", "pending"] = "succeeded"
+    billing_grace_period_days: int = 7
+    billing_retry_delays_days: list[int] = [1, 3, 5]
+    billing_renewal_interval_seconds: int = 3600
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
@@ -51,17 +56,35 @@ class Settings(BaseSettings):
             raise ValueError("AUTH_COOKIE_SECURE must be enabled in production.")
         if self.driver_document_max_bytes <= 0:
             raise ValueError("DRIVER_DOCUMENT_MAX_BYTES must be greater than zero.")
-        if (self.booking_occurrence_horizon_days < 1 or self.booking_cancellation_cutoff_minutes < 0
-                or self.booking_occurrence_generation_interval_seconds < 60):
+        if (
+            self.booking_occurrence_horizon_days < 1
+            or self.booking_cancellation_cutoff_minutes < 0
+            or self.booking_occurrence_generation_interval_seconds < 60
+        ):
             raise ValueError("Booking scheduling settings are out of range.")
-        if self.matching_pickup_radius_meters <= 0 or self.matching_default_ride_duration_minutes <= 0:
+        if (
+            self.matching_pickup_radius_meters <= 0
+            or self.matching_default_ride_duration_minutes <= 0
+        ):
             raise ValueError("Matching radius and default ride duration must be positive.")
-        if self.matching_offer_expiry_minutes <= 0 or self.matching_generation_interval_seconds < 30:
+        if (
+            self.matching_offer_expiry_minutes <= 0
+            or self.matching_generation_interval_seconds < 30
+        ):
             raise ValueError("Matching offer and scheduling settings are out of range.")
         if self.matching_location_max_age_minutes <= 0:
             raise ValueError("Driver location freshness must be positive.")
         if not 0 < self.matching_distance_weight <= 1:
             raise ValueError("The distance ranking weight must be between zero and one.")
+        if self.billing_grace_period_days < 0 or self.billing_renewal_interval_seconds < 60:
+            raise ValueError("Billing grace and renewal scheduling settings are out of range.")
+        if any(delay < 1 for delay in self.billing_retry_delays_days):
+            raise ValueError("Billing retry delays must be positive day counts.")
+        if (
+            self.environment.lower() in {"production", "prod"}
+            and self.billing_payment_provider == "simulated"
+        ):
+            raise ValueError("The simulated payment provider cannot be enabled in production.")
         return self
 
     @computed_field

@@ -528,6 +528,20 @@ def _set_assigned(db: Session, target: RideTarget, driver_id: UUID, vehicle_id: 
     item.driver_profile_id, item.vehicle_id = driver_id, vehicle_id
     if target.kind == "booking":
         item.status = BookingStatus.CONFIRMED
+        subscription_id = item.subscription_id
+        passenger_profile_id = item.passenger_profile_id
+        booking, occurrence = item, None
+    else:
+        subscription_id = item.recurring_booking.subscription_id
+        passenger_profile_id = item.recurring_booking.passenger_profile_id
+        booking, occurrence = None, item
+    if subscription_id:
+        from app.db.models import PassengerProfile
+        from app.services.billing import reserve_usage
+
+        passenger = db.get(PassengerProfile, passenger_profile_id)
+        reserve_usage(db, subscription_id, passenger.user_id,
+                      booking=booking, occurrence=occurrence)
 
 
 def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, accept: bool,

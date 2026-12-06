@@ -36,6 +36,7 @@ from app.db.models.enums import (
 if TYPE_CHECKING:
     from app.db.models.accessibility import PassengerProfile
     from app.db.models.assignment import RideAssignment
+    from app.db.models.billing import Subscription
     from app.db.models.driver import DriverProfile
     from app.db.models.safety import EmergencyIncident
     from app.db.models.vehicle import Vehicle
@@ -57,6 +58,9 @@ class Booking(TimestampMixin, Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     passenger_profile_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("passenger_profiles.id", ondelete="RESTRICT"), nullable=False
+    )
+    subscription_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("subscriptions.id", ondelete="RESTRICT")
     )
     driver_profile_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("driver_profiles.id", ondelete="SET NULL")
@@ -86,6 +90,7 @@ class Booking(TimestampMixin, Base):
     cancellation_reason: Mapped[str | None] = mapped_column(String(500))
 
     passenger_profile: Mapped["PassengerProfile"] = relationship(back_populates="bookings")
+    subscription: Mapped["Subscription | None"] = relationship()
     driver_profile: Mapped["DriverProfile | None"] = relationship(back_populates="bookings")
     vehicle: Mapped["Vehicle | None"] = relationship(back_populates="bookings")
     emergency_incidents: Mapped[list["EmergencyIncident"]] = relationship(back_populates="booking")
@@ -126,6 +131,9 @@ class RecurringBooking(TimestampMixin, Base):
     passenger_profile_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("passenger_profiles.id", ondelete="RESTRICT"), nullable=False
     )
+    subscription_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("subscriptions.id", ondelete="RESTRICT")
+    )
     frequency: Mapped[RecurrenceFrequency] = mapped_column(
         enum_type(RecurrenceFrequency, "recurrence_frequency"), nullable=False
     )
@@ -159,6 +167,7 @@ class RecurringBooking(TimestampMixin, Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     passenger_profile: Mapped["PassengerProfile"] = relationship(back_populates="recurring_bookings")
+    subscription: Mapped["Subscription | None"] = relationship()
     occurrences: Mapped[list["RideOccurrence"]] = relationship(
         back_populates="recurring_booking", passive_deletes=True
     )

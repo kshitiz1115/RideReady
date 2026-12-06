@@ -152,9 +152,11 @@ class EmergencyStatus(StrEnum):
 
 
 class SubscriptionStatus(StrEnum):
+    PENDING = "pending"
     TRIALING = "trialing"
     ACTIVE = "active"
     PAST_DUE = "past_due"
+    GRACE_PERIOD = "grace_period"
     PAUSED = "paused"
     CANCELLED = "cancelled"
     EXPIRED = "expired"
@@ -173,6 +175,8 @@ class InvoiceStatus(StrEnum):
     PAST_DUE = "past_due"
     VOID = "void"
     UNCOLLECTIBLE = "uncollectible"
+    FAILED = "failed"
+    REFUNDED = "refunded"
 
 
 class PaymentStatus(StrEnum):
