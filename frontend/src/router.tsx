@@ -14,6 +14,7 @@ import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './pages/Journey
 import { DriverAssignmentDetailsPage, DriverAssignmentsPage, DriverDashboardPage, DriverOffersPage } from './features/driver-portal/DriverPortalPages';
 import { AdminAssignmentHistoryPage, AdminMatchingDetailPage, AdminMatchingPage, PassengerAssignmentDetailsPage, PassengerAssignmentsPage } from './features/assignments/AssignmentPages';
 import { SubscriptionBillingPage, SubscriptionCheckoutPage, SubscriptionFamilyPage, SubscriptionManagePage, SubscriptionOverviewPage } from './features/subscriptions/SubscriptionPages';
+import { AdminBillingAuditPage, AdminBillingInvoiceDetailPage, AdminBillingInvoicesPage, AdminBillingOverviewPage, AdminBillingPaymentsPage, AdminBillingPlansPage, AdminBillingRefundsPage, AdminBillingRenewalsPage, AdminBillingSubscriptionDetailPage, AdminBillingSubscriptionsPage } from './features/admin-billing/AdminBillingPages';
 
 export const router = createBrowserRouter([
   {
@@ -51,6 +52,16 @@ export const router = createBrowserRouter([
         { path: '/admin/matching', element: <AdminMatchingPage /> },
         { path: '/admin/matching/:targetType/:targetId', element: <AdminMatchingDetailPage /> },
         { path: '/admin/assignments', element: <AdminAssignmentHistoryPage /> },
+        { path: '/admin/billing', element: <AdminBillingOverviewPage /> },
+        { path: '/admin/billing/plans', element: <AdminBillingPlansPage /> },
+        { path: '/admin/billing/subscriptions', element: <AdminBillingSubscriptionsPage /> },
+        { path: '/admin/billing/subscriptions/:subscriptionId', element: <AdminBillingSubscriptionDetailPage /> },
+        { path: '/admin/billing/payments', element: <AdminBillingPaymentsPage /> },
+        { path: '/admin/billing/refunds', element: <AdminBillingRefundsPage /> },
+        { path: '/admin/billing/invoices', element: <AdminBillingInvoicesPage /> },
+        { path: '/admin/billing/invoices/:invoiceId', element: <AdminBillingInvoiceDetailPage /> },
+        { path: '/admin/billing/renewals', element: <AdminBillingRenewalsPage /> },
+        { path: '/admin/billing/audit', element: <AdminBillingAuditPage /> },
       ] },
     ],
   },

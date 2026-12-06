@@ -10,6 +10,7 @@ import './features/bookings/booking.css';
 import './features/bookings/booking-overrides.css';
 import './features/driver-portal/driver-portal.css';
 import './features/assignments/assignment-pages.css';
+import './features/admin-billing/admin-billing.css';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
