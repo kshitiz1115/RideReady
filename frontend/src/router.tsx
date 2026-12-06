@@ -13,6 +13,7 @@ import { JourneysPage } from './pages/JourneysPage';
 import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './pages/JourneyDetailsPage';
 import { DriverAssignmentDetailsPage, DriverAssignmentsPage, DriverDashboardPage, DriverOffersPage } from './features/driver-portal/DriverPortalPages';
 import { AdminAssignmentHistoryPage, AdminMatchingDetailPage, AdminMatchingPage, PassengerAssignmentDetailsPage, PassengerAssignmentsPage } from './features/assignments/AssignmentPages';
+import { SubscriptionBillingPage, SubscriptionCheckoutPage, SubscriptionFamilyPage, SubscriptionManagePage, SubscriptionOverviewPage } from './features/subscriptions/SubscriptionPages';
 
 export const router = createBrowserRouter([
   {
@@ -28,6 +29,11 @@ export const router = createBrowserRouter([
         { path: '/book', element: <BookingFormPage /> },
         { path: '/book/recurring', element: <RecurringBookingPage /> },
         { path: '/journeys', element: <JourneysPage /> },
+        { path: '/passenger/subscriptions', element: <SubscriptionOverviewPage /> },
+        { path: '/passenger/subscriptions/checkout/:planId', element: <SubscriptionCheckoutPage /> },
+        { path: '/passenger/subscriptions/manage', element: <SubscriptionManagePage /> },
+        { path: '/passenger/subscriptions/billing', element: <SubscriptionBillingPage /> },
+        { path: '/passenger/subscriptions/family', element: <SubscriptionFamilyPage /> },
         { path: '/passenger/assignments', element: <PassengerAssignmentsPage /> },
         { path: '/passenger/assignments/:targetType/:targetId', element: <PassengerAssignmentDetailsPage /> },
         { path: '/journeys/recurring/:recurringId', element: <RecurringJourneyDetailsPage /> },
