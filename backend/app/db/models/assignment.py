@@ -13,6 +13,7 @@ from app.db.models.enums import AssignmentStatus, enum_type
 if TYPE_CHECKING:
     from app.db.models.booking import Booking, RideOccurrence
     from app.db.models.driver import DriverProfile
+    from app.db.models.user import User
     from app.db.models.vehicle import Vehicle
 
 
@@ -73,3 +74,35 @@ class RideAssignment(TimestampMixin, Base):
     ride_occurrence: Mapped["RideOccurrence | None"] = relationship(back_populates="assignments")
     driver_profile: Mapped["DriverProfile"] = relationship(back_populates="assignments")
     vehicle: Mapped["Vehicle"] = relationship(back_populates="assignments")
+    status_history: Mapped[list["AssignmentStatusEvent"]] = relationship(
+        back_populates="assignment",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="AssignmentStatusEvent.created_at, AssignmentStatusEvent.id",
+    )
+
+
+class AssignmentStatusEvent(Base):
+    """Append-only audit of an assignment state change."""
+
+    __tablename__ = "assignment_status_events"
+    __table_args__ = (Index("ix_assignment_status_events_assignment_created", "assignment_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    assignment_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("ride_assignments.id", ondelete="CASCADE"), nullable=False
+    )
+    previous_status: Mapped[AssignmentStatus | None] = mapped_column(
+        enum_type(AssignmentStatus, "assignment_status"), nullable=True
+    )
+    status: Mapped[AssignmentStatus] = mapped_column(
+        enum_type(AssignmentStatus, "assignment_status"), nullable=False
+    )
+    actor_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reason: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    assignment: Mapped["RideAssignment"] = relationship(back_populates="status_history")
+    actor: Mapped["User | None"] = relationship()

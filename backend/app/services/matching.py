@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import get_settings
 from app.db.models import (
     AccessibilityRequirement,
+    AssignmentStatusEvent,
     Booking,
     DriverCapability,
     DriverProfile,
@@ -57,6 +58,36 @@ class Candidate:
 
 def _ride_fk_name(kind: str) -> str:
     return "booking_id" if kind == "booking" else "ride_occurrence_id"
+
+
+def _record_assignment_status(
+    db: Session,
+    assignment: RideAssignment,
+    previous: AssignmentStatus | None,
+    current: AssignmentStatus,
+    *,
+    actor: User | None = None,
+    actor_user_id: UUID | None = None,
+    reason: str | None = None,
+) -> None:
+    previous_times = [event.created_at for event in assignment.status_history if event.created_at is not None]
+    if assignment.id is not None:
+        persisted_latest = db.scalar(select(func.max(AssignmentStatusEvent.created_at)).where(
+            AssignmentStatusEvent.assignment_id == assignment.id
+        ))
+        if persisted_latest is not None:
+            previous_times.append(persisted_latest)
+    occurred_at = datetime.now(UTC)
+    if previous_times and occurred_at <= max(previous_times):
+        occurred_at = max(previous_times) + timedelta(microseconds=1)
+    db.add(AssignmentStatusEvent(
+        assignment=assignment,
+        previous_status=previous,
+        status=current,
+        actor_user_id=actor.id if actor else actor_user_id,
+        reason=reason[:500] if reason else None,
+        created_at=occurred_at,
+    ))
 
 
 def target_for_booking(booking: Booking, duration_minutes: int) -> RideTarget:
@@ -240,7 +271,132 @@ def discover_candidates(db: Session, target: RideTarget, exclude_driver_ids: set
     return sorted(candidates, key=lambda c: (-c.score, str(c.driver_profile_id), str(c.vehicle_id)))
 
 
-def _lock_target(db: Session, target: RideTarget, *, admin_confirm: bool = False):
+def evaluate_candidate_eligibility(db: Session, target: RideTarget) -> list[dict]:
+    """Admin diagnostics using the same mandatory rules as candidate discovery."""
+    settings = get_settings()
+    required, wheelchair, supported = _required_capabilities(target.requirements)
+    pickup_wkt = _pickup_wkt(db, target)
+    pickup = cast(func.ST_GeogFromText(pickup_wkt), Geography(geometry_type="POINT", srid=4326))
+    distance = func.ST_Distance(DriverProfile.location, pickup)
+    rows = db.execute(
+        select(DriverProfile, Vehicle, User, distance.label("distance"))
+        .join(User, User.id == DriverProfile.user_id)
+        .outerjoin(Vehicle, Vehicle.driver_profile_id == DriverProfile.id)
+        .options(
+            selectinload(DriverProfile.availability_schedules),
+            selectinload(DriverProfile.assistance_capabilities).selectinload(DriverCapability.capability),
+            selectinload(DriverProfile.vehicles).selectinload(Vehicle.capabilities),
+            selectinload(User.role_assignments),
+        )
+    ).all()
+    results = []
+    now = datetime.now(UTC)
+    driver_requirements = required & {
+        VehicleCapabilityCode.TRANSFER_ASSISTANCE,
+        VehicleCapabilityCode.VISUAL_ASSISTANCE,
+        VehicleCapabilityCode.HEARING_ASSISTANCE,
+        VehicleCapabilityCode.SERVICE_ANIMAL,
+        VehicleCapabilityCode.ASSISTED_ENTRY,
+        VehicleCapabilityCode.OTHER,
+    }
+    for driver, vehicle, user, meters in rows:
+        reasons: list[str] = []
+        if target.starts_at <= now:
+            reasons.append("ride_not_in_future")
+        if user.status is not AccountStatus.ACTIVE:
+            reasons.append("driver_account_inactive")
+        if not any(role.role is UserRole.DRIVER for role in user.role_assignments):
+            reasons.append("driver_role_not_provisioned")
+        if driver.verification_status is not VerificationStatus.VERIFIED:
+            reasons.append("driver_not_approved")
+        if driver.background_status is not BackgroundCheckStatus.CLEARED:
+            reasons.append("background_check_not_cleared")
+        if driver.location is None:
+            reasons.append("driver_location_missing")
+        if driver.location_updated_at is None or driver.location_updated_at < now - timedelta(minutes=settings.matching_location_max_age_minutes):
+            reasons.append("driver_location_stale")
+        if driver.licence_expiry < target.starts_at.date():
+            reasons.append("driving_licence_expired")
+        if not driver.is_available or (driver.unavailable_until and driver.unavailable_until > target.starts_at):
+            reasons.append("driver_unavailable")
+        elif driver.licence_expiry >= target.starts_at.date() and not _driver_available(driver, target.starts_at, target.ends_at):
+            reasons.append("outside_driver_schedule")
+        if not supported:
+            reasons.append("unsupported_accessibility_requirement")
+        meters_value = float(meters) if meters is not None else None
+        if meters_value is not None and meters_value > settings.matching_pickup_radius_meters:
+            reasons.append("outside_pickup_radius")
+        if vehicle is None:
+            reasons.append("no_registered_vehicle")
+        else:
+            if not vehicle.is_active:
+                reasons.append("vehicle_inactive")
+            if vehicle.verification_status is not VerificationStatus.VERIFIED:
+                reasons.append("vehicle_not_approved")
+            if vehicle.seating_capacity < target.passenger_count:
+                reasons.append("insufficient_vehicle_capacity")
+            if vehicle.insurance_expiry is not None and vehicle.insurance_expiry < target.starts_at.date():
+                reasons.append("vehicle_insurance_expired")
+            if wheelchair and (not vehicle.wheelchair_accessible or vehicle.wheelchair_spaces < 1):
+                reasons.append("wheelchair_access_not_available")
+            vehicle_codes = {capability.code for capability in vehicle.capabilities}
+            reasons.extend(
+                f"missing_vehicle_capability:{capability.value}"
+                for capability in sorted(required - vehicle_codes, key=lambda item: item.value)
+            )
+            driver_codes = {link.capability.code for link in driver.assistance_capabilities}
+            reasons.extend(
+                f"driver_assistance_capability_missing:{capability.value}"
+                for capability in sorted(driver_requirements - driver_codes, key=lambda item: item.value)
+            )
+            driver_conflict = db.scalar(select(RideAssignment.id).where(
+                RideAssignment.status.in_([AssignmentStatus.OFFERED, AssignmentStatus.ACCEPTED]),
+                RideAssignment.driver_profile_id == driver.id,
+                RideAssignment.starts_at < target.ends_at,
+                RideAssignment.ends_at > target.starts_at,
+            ).limit(1))
+            vehicle_conflict = db.scalar(select(RideAssignment.id).where(
+                RideAssignment.status.in_([AssignmentStatus.OFFERED, AssignmentStatus.ACCEPTED]),
+                RideAssignment.vehicle_id == vehicle.id,
+                RideAssignment.starts_at < target.ends_at,
+                RideAssignment.ends_at > target.starts_at,
+            ).limit(1))
+            if driver_conflict:
+                reasons.append("driver_has_overlapping_assignment")
+            if vehicle_conflict:
+                reasons.append("vehicle_has_overlapping_assignment")
+        eligible = not reasons
+        distance_score = max(0.0, 1.0 - meters_value / settings.matching_pickup_radius_meters) if meters_value is not None else 0.0
+        score = distance_score * settings.matching_distance_weight if eligible else None
+        results.append({
+            "driver_profile_id": driver.id,
+            "driver_display_name": user.full_name,
+            "vehicle_id": vehicle.id if vehicle is not None else None,
+            "eligible": eligible,
+            "exclusion_reasons": sorted(set(reasons)),
+            "distance_meters": round(meters_value, 1) if meters_value is not None else None,
+            "score": round(score, 4) if score is not None else None,
+            "breakdown": ({
+                "distance_score": round(distance_score, 4),
+                "distance_weight": settings.matching_distance_weight,
+                "weighted_distance_score": round(score, 4),
+                "radius_meters": settings.matching_pickup_radius_meters,
+                "ranking_signal": "straight_line_geography",
+                "eta": None,
+            } if eligible else {}),
+        })
+    return sorted(results, key=lambda item: (not item["eligible"], item["distance_meters"] or float("inf"),
+                                              str(item["driver_profile_id"]), str(item["vehicle_id"] or "")))
+
+
+def _lock_target(
+    db: Session,
+    target: RideTarget,
+    *,
+    admin_confirm: bool = False,
+    actor: User | None = None,
+    reason: str | None = None,
+):
     model = Booking if target.kind == "booking" else RideOccurrence
     item = db.scalar(select(model).where(model.id == target.id).with_for_update())
     if item is None:
@@ -263,10 +419,14 @@ def _lock_target(db: Session, target: RideTarget, *, admin_confirm: bool = False
         if offer.offer_expires_at and offer.offer_expires_at <= now:
             offer.status = AssignmentStatus.EXPIRED
             offer.responded_at = now
+            _record_assignment_status(db, offer, AssignmentStatus.OFFERED, AssignmentStatus.EXPIRED,
+                                      reason="Offer expired before the ride was assigned.")
         elif admin_confirm:
             offer.status = AssignmentStatus.CANCELLED
             offer.responded_at = now
             offer.cancellation_reason = "Superseded by administrative assignment"
+            _record_assignment_status(db, offer, AssignmentStatus.OFFERED, AssignmentStatus.CANCELLED,
+                                      actor=actor, reason=f"Superseded by administrative assignment: {reason or 'no reason supplied'}")
         else:
             raise HTTPException(status.HTTP_409_CONFLICT, "Ride already has an open driver offer.")
     accepted = db.scalar(select(RideAssignment.id).where(
@@ -279,8 +439,8 @@ def _lock_target(db: Session, target: RideTarget, *, admin_confirm: bool = False
 
 def create_offer(db: Session, target: RideTarget, driver_id: UUID, vehicle_id: UUID,
                  actor: User | None, *, admin_confirm: bool = False,
-                 exclude_driver_ids: set[UUID] | None = None) -> RideAssignment:
-    _lock_target(db, target, admin_confirm=admin_confirm)
+                 exclude_driver_ids: set[UUID] | None = None, reason: str | None = None) -> RideAssignment:
+    _lock_target(db, target, admin_confirm=admin_confirm, actor=actor, reason=reason)
     found = next((c for c in discover_candidates(db, target, exclude_driver_ids)
                   if c.driver_profile_id == driver_id and c.vehicle_id == vehicle_id), None)
     if found is None:
@@ -295,6 +455,10 @@ def create_offer(db: Session, target: RideTarget, driver_id: UUID, vehicle_id: U
         accepted_by_user_id=actor.id if admin_confirm else None,
         score=found.score, ranking_breakdown=found.breakdown)
     db.add(assignment)
+    _record_assignment_status(
+        db, assignment, None, assignment.status, actor=actor,
+        reason=(reason or "Administrative assignment") if admin_confirm else "Eligible driver offer created.",
+    )
     try:
         if admin_confirm:
             _set_assigned(db, target, driver_id, vehicle_id)
@@ -307,7 +471,7 @@ def create_offer(db: Session, target: RideTarget, driver_id: UUID, vehicle_id: U
 
 
 def reassign_ride(db: Session, assignment_id: UUID, driver_id: UUID, vehicle_id: UUID,
-                  actor: User) -> RideAssignment:
+                  actor: User, reason: str) -> RideAssignment:
     old = db.scalar(select(RideAssignment).where(RideAssignment.id == assignment_id).with_for_update())
     if old is None or old.status is not AssignmentStatus.ACCEPTED:
         raise HTTPException(status.HTTP_409_CONFLICT, "Only an accepted assignment can be reassigned.")
@@ -327,12 +491,15 @@ def reassign_ride(db: Session, assignment_id: UUID, driver_id: UUID, vehicle_id:
               else target_for_occurrence(item, get_settings().matching_default_ride_duration_minutes))
     old.status = AssignmentStatus.REASSIGNMENT_REQUIRED
     old.responded_at = datetime.now(UTC)
+    old.cancellation_reason = reason[:500]
+    _record_assignment_status(db, old, AssignmentStatus.ACCEPTED, AssignmentStatus.REASSIGNMENT_REQUIRED,
+                              actor=actor, reason=reason)
     item.driver_profile_id = None
     item.vehicle_id = None
     if kind == "booking":
         item.status = BookingStatus.REQUESTED
     try:
-        found = next((c for c in discover_candidates(db, target)
+        found = next((c for c in discover_candidates(db, target, ignore_assignment_id=old.id)
                       if c.driver_profile_id == driver_id and c.vehicle_id == vehicle_id), None)
         if found is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Replacement driver and vehicle are not eligible.")
@@ -343,6 +510,8 @@ def reassign_ride(db: Session, assignment_id: UUID, driver_id: UUID, vehicle_id:
             offer_expires_at=now + timedelta(minutes=get_settings().matching_offer_expiry_minutes),
             created_by_user_id=actor.id, score=found.score, ranking_breakdown=found.breakdown)
         db.add(replacement)
+        _record_assignment_status(db, replacement, None, AssignmentStatus.OFFERED,
+                                  actor=actor, reason=f"Replacement offer: {reason}")
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -371,6 +540,9 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
     now = datetime.now(UTC)
     if assignment.offer_expires_at and assignment.offer_expires_at <= now:
         assignment.status = AssignmentStatus.EXPIRED
+        assignment.responded_at = now
+        _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.EXPIRED,
+                                  reason="Driver response arrived after offer expiry.")
         db.commit()
         raise HTTPException(status.HTTP_410_GONE, "Assignment offer has expired.")
     kind = "booking" if assignment.booking_id else "occurrence"
@@ -391,11 +563,15 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
             assignment.status = AssignmentStatus.REJECTED
             assignment.responded_at = now
             assignment.rejection_reason = "Ride is no longer available."
+            _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.REJECTED,
+                                      actor_user_id=driver.user_id, reason=assignment.rejection_reason)
             db.commit()
             raise HTTPException(status.HTTP_409_CONFLICT, "Ride is no longer available.")
         assignment.status = AssignmentStatus.REJECTED
         assignment.responded_at = now
         assignment.rejection_reason = (reason or "Driver declined.")[:500]
+        _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.REJECTED,
+                                  reason=assignment.rejection_reason)
         db.commit()
         db.refresh(assignment)
         return assignment
@@ -409,6 +585,9 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
     if accept and not still_eligible:
         assignment.status = AssignmentStatus.CANCELLED
         assignment.responded_at = now
+        assignment.cancellation_reason = "Driver or vehicle no longer meets assignment requirements."
+        _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.CANCELLED,
+                                  reason=assignment.cancellation_reason)
         db.commit()
         raise HTTPException(status.HTTP_409_CONFLICT, "Driver or vehicle no longer meets assignment requirements.")
     ride_fk = RideAssignment.booking_id if kind == "booking" else RideAssignment.ride_occurrence_id
@@ -420,10 +599,17 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
     if accept and accepted:
         assignment.status = AssignmentStatus.REJECTED
         assignment.rejection_reason = "Another offer was accepted first."
+        _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.REJECTED,
+                                  reason=assignment.rejection_reason)
         db.commit()
         raise HTTPException(status.HTTP_409_CONFLICT, "Another driver has already accepted this ride.")
     assignment.status = AssignmentStatus.ACCEPTED if accept else AssignmentStatus.REJECTED
     assignment.rejection_reason = None if accept else (reason or "Driver declined.")[:500]
+    _record_assignment_status(
+        db, assignment, AssignmentStatus.OFFERED, assignment.status,
+        actor_user_id=driver.user_id,
+        reason=assignment.rejection_reason if not accept else "Accepted by assigned driver.",
+    )
     if accept:
         _set_assigned(db, RideTarget(kind, target_id, item.passenger_profile_id if kind == "booking" else item.recurring_booking.passenger_profile_id,
                                      assignment.starts_at, assignment.ends_at,
@@ -447,6 +633,8 @@ def expire_offers(db: Session) -> int:
     for assignment in rows:
         assignment.status = AssignmentStatus.EXPIRED
         assignment.responded_at = now
+        _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.EXPIRED,
+                                  reason="Offer expired without a response.")
     db.commit()
     return len(rows)
 
@@ -459,9 +647,11 @@ def cancel_ride_assignments(db: Session, kind: str, ride_id: UUID, reason: str) 
     ).with_for_update()).all()
     now = datetime.now(UTC)
     for assignment in assignments:
+        previous = assignment.status
         assignment.status = AssignmentStatus.CANCELLED
         assignment.responded_at = now
         assignment.cancellation_reason = reason[:500]
+        _record_assignment_status(db, assignment, previous, AssignmentStatus.CANCELLED, reason=reason)
 
 
 def invalidate_driver_assignments(db: Session, driver_id: UUID, reason: str) -> None:
@@ -482,12 +672,16 @@ def _invalidate_assignments(db: Session, criterion, reason: str) -> None:
             assignment.status = AssignmentStatus.CANCELLED
             assignment.responded_at = now
             assignment.cancellation_reason = reason[:500]
+            _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.CANCELLED,
+                                      reason=reason)
             continue
         if assignment.starts_at <= now:
             continue
         assignment.status = AssignmentStatus.REASSIGNMENT_REQUIRED
         assignment.responded_at = now
         assignment.cancellation_reason = reason[:500]
+        _record_assignment_status(db, assignment, AssignmentStatus.ACCEPTED, AssignmentStatus.REASSIGNMENT_REQUIRED,
+                                  reason=reason)
         if assignment.booking_id:
             ride = db.scalar(select(Booking).where(Booking.id == assignment.booking_id).with_for_update())
             if ride and ride.status is BookingStatus.CONFIRMED:

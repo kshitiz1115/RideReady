@@ -5,7 +5,7 @@ from app.db.models.accessibility import (
     CaregiverRelationship,
     PassengerProfile,
 )
-from app.db.models.assignment import RideAssignment
+from app.db.models.assignment import AssignmentStatusEvent, RideAssignment
 from app.db.models.auth import RefreshTokenSession
 from app.db.models.billing import Invoice, PaymentTransaction, Subscription, SubscriptionPlan
 from app.db.models.booking import Booking, RecurringBooking, RideOccurrence
@@ -22,6 +22,7 @@ from app.db.models.vehicle import Vehicle, VehicleCapability, vehicle_capability
 
 __all__ = [
     "AccessibilityRequirement",
+    "AssignmentStatusEvent",
     "Booking",
     "CaregiverRelationship",
     "DriverAuditEvent",

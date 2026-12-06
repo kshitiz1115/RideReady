@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.passwords import hash_password
 from app.db.models import (
+    AssignmentStatusEvent,
     Booking,
     DriverProfile,
     PassengerProfile,
@@ -131,7 +132,7 @@ def test_accessibility_is_hard_filter_then_admin_assignment_and_driver_acceptanc
     overlapping = _booking(client, passenger_headers, scheduled + timedelta(minutes=30), [])
     assert overlapping.status_code == 201
     blocked = client.post(f"/api/v1/admin/bookings/{overlapping.json()['id']}/assign", headers=admin_headers,
-                          json={"driver_profile_id": far_id, "vehicle_id": far_vehicle})
+                          json={"driver_profile_id": far_id, "vehicle_id": far_vehicle, "reason": "Test overlap rule"})
     assert blocked.status_code == 422
     second_booking = db_session.get(Booking, overlapping.json()["id"])
     with pytest.raises(IntegrityError), db_session.begin_nested():
@@ -270,13 +271,196 @@ def test_offer_expiration_and_admin_reassignment_preserve_history(client, db_ses
     assert db_session.get(RideAssignment, assignment.id).status is AssignmentStatus.EXPIRED
 
     accepted = client.post(f"/api/v1/admin/bookings/{booking.json()['id']}/assign", headers=admin_headers,
-                           json={"driver_profile_id": first_id, "vehicle_id": first_vehicle})
+                           json={"driver_profile_id": first_id, "vehicle_id": first_vehicle, "reason": "Original allocation"})
     assert accepted.status_code == 201, accepted.text
     replacement = client.post(f"/api/v1/admin/assignments/{accepted.json()['id']}/reassign", headers=admin_headers,
-                              json={"driver_profile_id": second_id, "vehicle_id": second_vehicle})
+                              json={"driver_profile_id": second_id, "vehicle_id": second_vehicle,
+                                    "reason": "Driver requested replacement"})
     assert replacement.status_code == 201, replacement.text
     assert db_session.get(RideAssignment, accepted.json()["id"]).status is AssignmentStatus.REASSIGNMENT_REQUIRED
     assert replacement.json()["status"] == "offered"
+    events = list(db_session.scalars(select(AssignmentStatusEvent).where(
+        AssignmentStatusEvent.assignment_id == accepted.json()["id"]
+    ).order_by(AssignmentStatusEvent.created_at)))
+    assert [event.status for event in events] == [AssignmentStatus.ACCEPTED, AssignmentStatus.REASSIGNMENT_REQUIRED]
+    assert events[-1].actor_user_id is not None
+    assert events[-1].reason == "Driver requested replacement"
+
+
+def test_passenger_tracking_includes_safe_driver_vehicle_and_history(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    driver_headers, driver_id, vehicle_id = _driver(
+        client, admin_headers, "Public Driver Name", longitude=-122.42, accessible=True,
+    )
+    booking = _booking(client, passenger_headers, datetime.now(UTC) + timedelta(days=3), [])
+    booking_id = booking.json()["id"]
+    offer = client.post(f"/api/v1/admin/bookings/{booking_id}/offers", headers=admin_headers,
+                        json={"driver_profile_id": driver_id, "vehicle_id": vehicle_id})
+    assert offer.status_code == 201, offer.text
+    accepted = client.post(f"/api/v1/drivers/me/assignments/{offer.json()['id']}/accept", headers=driver_headers)
+    assert accepted.status_code == 200, accepted.text
+
+    tracking = client.get(f"/api/v1/bookings/{booking_id}/assignments", headers=passenger_headers)
+    assert tracking.status_code == 200, tracking.text
+    data = tracking.json()
+    assert data["tracking_status"] == "assigned"
+    assert data["timezone_name"] == "UTC"
+    assert data["current_assignment"]["driver"]["display_name"] == "Public Driver Name"
+    assert data["current_assignment"]["vehicle"]["vehicle_id"] == vehicle_id
+    assert data["current_assignment"]["pickup"] == {"latitude": 37.78, "longitude": -122.42}
+    assert [event["status"] for event in data["current_assignment"]["status_history"]] == ["offered", "accepted"]
+    assert "score" not in data["current_assignment"]
+    assert "ranking_breakdown" not in data["current_assignment"]
+    assert "phone_number" not in data["current_assignment"]["driver"]
+    assert "review_feedback" not in data["current_assignment"]["vehicle"]
+
+    details = client.get(f"/api/v1/bookings/{booking_id}/assignments/{offer.json()['id']}", headers=passenger_headers)
+    assert details.status_code == 200
+    assert details.json()["id"] == offer.json()["id"]
+    other_passenger = _passenger(client)
+    assert client.get(f"/api/v1/bookings/{booking_id}/assignments", headers=other_passenger).status_code == 404
+    assert client.get(f"/api/v1/bookings/{booking_id}/assignments/{offer.json()['id']}", headers=other_passenger).status_code == 404
+
+
+def test_unassigned_tracking_and_admin_queue_explain_candidate_exclusion(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    _driver_headers, driver_id, _vehicle_id = _driver(
+        client, admin_headers, "Eligible Driver", longitude=-122.42, accessible=True,
+    )
+    booking = _booking(client, passenger_headers, datetime.now(UTC) + timedelta(days=4), [
+        {"need": "wheelchair", "requires_ramp": True},
+    ])
+    booking_id = booking.json()["id"]
+    unassigned = client.get(f"/api/v1/bookings/{booking_id}/assignment", headers=passenger_headers)
+    assert unassigned.status_code == 200
+    assert unassigned.json()["status"] is None
+    assert unassigned.json()["tracking_status"] == "unassigned"
+    assert "No driver has been assigned" in unassigned.json()["message"]
+
+    queue = client.get("/api/v1/admin/matching-queue", headers=admin_headers)
+    assert queue.status_code == 200, queue.text
+    queued = next(item for item in queue.json() if item["booking_id"] == booking_id)
+    assert queued["eligible_candidate_count"] == 1
+    assert queued["matching_outcome"] == "eligible_candidates_available"
+    assert client.get("/api/v1/admin/matching-queue", headers=passenger_headers).status_code == 403
+
+    driver = db_session.get(DriverProfile, driver_id)
+    vehicle = db_session.get(Vehicle, driver.vehicles[0].id)
+    vehicle.wheelchair_accessible = False
+    vehicle.wheelchair_spaces = 0
+    db_session.flush()
+    results = client.get(f"/api/v1/admin/bookings/{booking_id}/candidate-results", headers=admin_headers)
+    assert results.status_code == 200, results.text
+    rejected = next(item for item in results.json() if item["driver_profile_id"] == driver_id)
+    assert rejected["eligible"] is False
+    assert "wheelchair_access_not_available" in rejected["exclusion_reasons"]
+    manual = client.post(f"/api/v1/admin/bookings/{booking_id}/assign", headers=admin_headers, json={
+        "driver_profile_id": driver_id, "vehicle_id": str(vehicle.id), "reason": "Attempt bypass of access rule",
+    })
+    assert manual.status_code == 422
+
+
+def test_cancelled_booking_keeps_assignment_and_transition_history(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    driver_headers, driver_id, vehicle_id = _driver(
+        client, admin_headers, "Ride Cancellation Driver", longitude=-122.42, accessible=True,
+    )
+    booking = _booking(client, passenger_headers, datetime.now(UTC) + timedelta(days=4), [])
+    offer = client.post(f"/api/v1/admin/bookings/{booking.json()['id']}/offers", headers=admin_headers,
+                        json={"driver_profile_id": driver_id, "vehicle_id": vehicle_id})
+    assert offer.status_code == 201
+    accepted = client.post(f"/api/v1/drivers/me/assignments/{offer.json()['id']}/accept", headers=driver_headers)
+    assert accepted.status_code == 200
+    cancelled = client.post(f"/api/v1/bookings/{booking.json()['id']}/cancel", headers=passenger_headers,
+                            json={"reason": "Passenger plans changed"})
+    assert cancelled.status_code == 200, cancelled.text
+    tracking = client.get(f"/api/v1/bookings/{booking.json()['id']}/assignment", headers=passenger_headers)
+    assert tracking.status_code == 200
+    data = tracking.json()
+    assert data["tracking_status"] == "cancelled"
+    assert data["current_assignment"]["status"] == "cancelled"
+    assert data["current_assignment"]["driver"]["display_name"] == "Ride Cancellation Driver"
+    assert [event["status"] for event in data["current_assignment"]["status_history"]] == [
+        "offered", "accepted", "cancelled",
+    ]
+    assert db_session.get(RideAssignment, offer.json()["id"]) is not None
+
+
+def test_manual_assignment_records_actor_reason_and_rejects_unapproved_driver(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    _driver_headers, driver_id, vehicle_id = _driver(
+        client, admin_headers, "Approval Required", longitude=-122.42, accessible=True,
+    )
+    profile = db_session.get(DriverProfile, driver_id)
+    profile.verification_status = VerificationStatus.PENDING
+    db_session.flush()
+    booking = _booking(client, passenger_headers, datetime.now(UTC) + timedelta(days=5), [])
+    rejected = client.post(f"/api/v1/admin/bookings/{booking.json()['id']}/assign", headers=admin_headers, json={
+        "driver_profile_id": driver_id, "vehicle_id": vehicle_id, "reason": "Manual request",
+    })
+    assert rejected.status_code == 422
+    profile.verification_status = VerificationStatus.VERIFIED
+    vehicle = db_session.scalar(select(Vehicle).where(Vehicle.id == vehicle_id))
+    vehicle.verification_status = VerificationStatus.PENDING
+    db_session.flush()
+    rejected_vehicle = client.post(f"/api/v1/admin/bookings/{booking.json()['id']}/assign", headers=admin_headers, json={
+        "driver_profile_id": driver_id, "vehicle_id": vehicle_id, "reason": "Unapproved vehicle request",
+    })
+    assert rejected_vehicle.status_code == 422
+    vehicle.verification_status = VerificationStatus.VERIFIED
+    db_session.flush()
+    assigned = client.post(f"/api/v1/admin/bookings/{booking.json()['id']}/assign", headers=admin_headers, json={
+        "driver_profile_id": driver_id, "vehicle_id": vehicle_id, "reason": "Approved operational override",
+    })
+    assert assigned.status_code == 201, assigned.text
+    event = db_session.scalar(select(AssignmentStatusEvent).where(
+        AssignmentStatusEvent.assignment_id == assigned.json()["id"]
+    ))
+    assert event.status is AssignmentStatus.ACCEPTED
+    assert event.actor_user_id is not None
+    assert event.reason == "Approved operational override"
+    assert assigned.json()["created_by_user_id"] == str(event.actor_user_id)
+
+
+def test_driver_assignment_detail_is_owned_and_occurrence_assignment_is_independent(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    first_headers, first_id, first_vehicle = _driver(
+        client, admin_headers, "Occurrence Driver", longitude=-122.42, accessible=True,
+    )
+    second_headers, _second_id, _second_vehicle = _driver(
+        client, admin_headers, "Other Driver", longitude=-122.41, accessible=True,
+    )
+    starts = date.today() + timedelta(days=2)
+    recurring = client.post("/api/v1/recurring-bookings", headers=passenger_headers, json={
+        "frequency": "daily", "starts_on": starts.isoformat(), "ends_on": (starts + timedelta(days=1)).isoformat(),
+        "local_time": "10:30:00", "timezone_name": "Asia/Kolkata", "pickup_label": "Home",
+        "pickup": {"latitude": 37.78, "longitude": -122.42}, "dropoff_label": "Clinic",
+        "dropoff": {"latitude": 37.76, "longitude": -122.40},
+    })
+    assert recurring.status_code == 201, recurring.text
+    from app.services.bookings import generate_occurrences
+
+    generate_occurrences(db_session, horizon_days=7)
+    occurrences = client.get(f"/api/v1/recurring-bookings/{recurring.json()['id']}/occurrences", headers=passenger_headers)
+    assert occurrences.status_code == 200 and occurrences.json()
+    occurrence_id = occurrences.json()[0]["id"]
+    assigned = client.post(f"/api/v1/admin/ride-occurrences/{occurrence_id}/assign", headers=admin_headers, json={
+        "driver_profile_id": first_id, "vehicle_id": first_vehicle, "reason": "Approved recurring occurrence allocation",
+    })
+    assert assigned.status_code == 201, assigned.text
+    assert assigned.json()["ride_occurrence_id"] == occurrence_id
+    assert assigned.json()["booking_id"] is None
+    passenger_view = client.get(f"/api/v1/ride-occurrences/{occurrence_id}/assignment", headers=passenger_headers)
+    assert passenger_view.status_code == 200
+    assert passenger_view.json()["timezone_name"] == "Asia/Kolkata"
+    assert passenger_view.json()["tracking_status"] == "assigned"
+    assert client.get(f"/api/v1/drivers/me/assignments/{assigned.json()['id']}", headers=first_headers).status_code == 200
+    assert client.get(f"/api/v1/drivers/me/assignments/{assigned.json()['id']}", headers=second_headers).status_code == 404
 
 
 def test_weekly_availability_is_checked_in_driver_timezone_for_full_ride_interval(client, db_session):
