@@ -11,6 +11,7 @@ import { BookingFormPage } from './features/bookings/BookingFormPage';
 import { RecurringBookingPage } from './features/bookings/RecurringBookingPage';
 import { JourneysPage } from './pages/JourneysPage';
 import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './pages/JourneyDetailsPage';
+import { DriverAssignmentDetailsPage, DriverAssignmentsPage, DriverDashboardPage, DriverOffersPage } from './features/driver-portal/DriverPortalPages';
 
 export const router = createBrowserRouter([
   {
@@ -30,6 +31,12 @@ export const router = createBrowserRouter([
         { path: '/journeys/:bookingId', element: <JourneyDetailsPage /> },
       ] },
       { element: <ProtectedRoute />, children: [{ path: '/driver', element: <DriverPortalPage /> }] },
+      { element: <ProtectedRoute roles={['driver']} />, children: [
+        { path: '/driver/dashboard', element: <DriverDashboardPage /> },
+        { path: '/driver/offers', element: <DriverOffersPage /> },
+        { path: '/driver/assignments', element: <DriverAssignmentsPage /> },
+        { path: '/driver/assignments/:assignmentId', element: <DriverAssignmentDetailsPage /> },
+      ] },
       { element: <ProtectedRoute roles={['admin']} />, children: [{ path: '/admin/drivers', element: <AdminDriversPage /> }] },
     ],
   },

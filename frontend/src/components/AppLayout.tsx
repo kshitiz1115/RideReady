@@ -29,7 +29,9 @@ export function AppLayout() {
           <NavLink to="/" end>Home</NavLink>
           {user ? <NavLink to="/dashboard">Dashboard</NavLink> : <NavLink to="/login">Sign in</NavLink>}
           {user?.roles.includes('passenger') && <><NavLink to="/journeys">My journeys</NavLink><NavLink to="/book">Book a ride</NavLink></>}
-          {user && <NavLink to="/driver">{user.roles.includes('driver') ? 'Driver' : 'Drive with us'}</NavLink>}
+          {user && (user.roles.includes('driver')
+            ? <><NavLink to="/driver/dashboard">Driver portal</NavLink><NavLink to="/driver/offers">Offers</NavLink><NavLink to="/driver/assignments">Assignments</NavLink></>
+            : <NavLink to="/driver">Drive with us</NavLink>)}
           {user?.roles.includes('admin') && <NavLink to="/admin/drivers">Operations</NavLink>}
         </nav>
         {user
