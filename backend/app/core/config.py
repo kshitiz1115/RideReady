@@ -14,11 +14,11 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     postgres_host: str = "localhost"
-    postgres_port: int = 5432
+    postgres_port: int = 5433
     postgres_db: str = "mobilitymate"
     postgres_user: str = "mobilitymate"
     postgres_password: str
-    redis_url: str = "redis://localhost:6379/0"
+    redis_url: str = "redis://localhost:6380/0"
     jwt_secret_key: str
     jwt_issuer: str = "mobilitymate-api"
     jwt_audience: str = "mobilitymate-client"

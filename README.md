@@ -36,6 +36,8 @@ See [docs/architecture.md](docs/architecture.md). The React application is in `f
 
 The web app is at `http://localhost:5173`; API liveness is at `http://localhost:8000/api/v1/health`. OpenAPI docs are at `/docs`.
 
+The Compose services publish PostgreSQL on host port `5433` and Redis on `6380` to avoid collisions with local Windows services; the containers continue listening internally on `5432` and `6379`. The Windows-host API uses the published ports from `.env`. A backend running on the Compose network should use `POSTGRES_HOST=postgres`, `POSTGRES_PORT=5432`, and `REDIS_URL=redis://redis:6379/0`.
+
 Authentication endpoints and the development caregiver acceptance workflow are described in [docs/authentication-design.md](./docs/authentication-design.md). A new passenger can register at `/register`; login and registration are connected to the API, with refresh tokens kept in HttpOnly cookies.
 
 ## Database migrations
