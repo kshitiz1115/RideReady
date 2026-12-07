@@ -5,7 +5,46 @@ import type { EmergencyIncident, EmergencyIncidentList, EmergencyRideType } from
 export const emergencyKeys = {
   incident: (id: string) => ['emergency', 'incident', id] as const,
   driverList: ['driver-emergency-incidents'] as const,
+  adminList: (status: string, reference: string, offset: number) => ['admin-emergency-incidents', status, reference, offset] as const,
+  adminDetail: (id: string) => ['admin-emergency-incident', id] as const,
 };
+
+export function useAdminEmergencyIncidents(status: string, reference: string, offset: number) {
+  const { apiRequest } = useAuth();
+  const params = new URLSearchParams({ limit: '30', offset: String(offset) });
+  if (status !== 'all') params.set('status', status);
+  if (reference) params.set('reference', reference);
+  return useQuery({
+    queryKey: emergencyKeys.adminList(status, reference, offset),
+    queryFn: () => apiRequest<EmergencyIncidentList>(`admin/emergency/incidents?${params.toString()}`),
+  });
+}
+
+export function useAdminEmergencyIncident(id: string) {
+  const { apiRequest } = useAuth();
+  return useQuery({
+    queryKey: emergencyKeys.adminDetail(id),
+    queryFn: () => apiRequest<EmergencyIncident>(`admin/emergency/incidents/${encodeURIComponent(id)}`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useAdminEmergencyStatus() {
+  const { apiRequest } = useAuth();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status, reason }: { id: string; status: 'acknowledged' | 'resolved'; reason?: string }) =>
+      apiRequest<EmergencyIncident>(`admin/emergency/incidents/${encodeURIComponent(id)}/status`, {
+        method: 'PATCH', body: JSON.stringify({ status, ...(reason ? { reason } : {}) }),
+      }),
+    onSuccess: async (incident) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['admin-emergency-incidents'] }),
+        client.setQueryData(emergencyKeys.adminDetail(incident.id), incident),
+      ]);
+    },
+  });
+}
 
 export function useEmergencyIncident(id: string) {
   const { apiRequest } = useAuth();
