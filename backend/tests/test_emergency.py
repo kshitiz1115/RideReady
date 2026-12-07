@@ -116,6 +116,13 @@ def activate(client, headers, booking_id, key=None):
 def test_passenger_sos_activation_is_idempotent_and_notifies_verified_consented_contact(client, db_session):
     passenger_headers, passenger_user_id = passenger(client)
     booking, driver, _driver_headers = active_ride(client, db_session, passenger_headers, passenger_user_id)
+    admin = User(
+        email=f"sos-admin-{uuid4()}@example.com", full_name="SOS Admin",
+        password_hash=hash_password("MobilitySecure!2026"), status=AccountStatus.ACTIVE,
+    )
+    admin.role_assignments.append(UserRoleAssignment(role=UserRole.ADMIN))
+    db_session.add(admin)
+    db_session.flush()
     contact_user = User(
         email=f"trusted-{uuid4()}@example.com", full_name="Trusted Person",
         phone_number=f"+1415555{uuid4().int % 10000:04d}",
@@ -155,9 +162,16 @@ def test_passenger_sos_activation_is_idempotent_and_notifies_verified_consented_
     assert second.status_code == 201, second.text
     assert second.json()["id"] == first.json()["id"]
     assert first.json()["status"] == "active"
+    assert first.json()["incident_reference"].startswith("SOS-")
     assert first.json()["driver_profile_id"] == str(driver.id)
     assert first.json()["latitude"] == pytest.approx(37.71)
     incident_id = first.json()["id"]
+    second_booking, _second_driver, _ = active_ride(
+        client, db_session, passenger_headers, passenger_user_id
+    )
+    distinct = activate(client, passenger_headers, second_booking.id, f"sos-distinct-{uuid4()}")
+    assert distinct.status_code == 201, distinct.text
+    assert distinct.json()["incident_reference"] != first.json()["incident_reference"]
     outbox = list(db_session.scalars(select(NotificationOutbox).where(
         NotificationOutbox.related_entity_id == incident_id,
         NotificationOutbox.event_type == "emergency.activated",
@@ -165,6 +179,7 @@ def test_passenger_sos_activation_is_idempotent_and_notifies_verified_consented_
     assert sum(row.user_id == contact_user.id for row in outbox) == 1
     assert all(row.user_id != opted_out.id for row in outbox)
     assert sum(row.user_id == driver.user_id for row in outbox) == 1
+    assert sum(row.user_id == admin.id for row in outbox) == 1
     assert all("latitude" not in row.message for row in outbox)
     contact_event = next(row for row in outbox if row.user_id == contact_user.id)
     assert process_outbox_row(db_session, contact_event.id) is True
@@ -192,8 +207,13 @@ def test_sos_rejects_non_owner_and_inactive_ride(client, db_session):
 
 def test_driver_scope_and_admin_incident_lifecycle_audit(client, db_session):
     passenger_headers, passenger_id = passenger(client)
-    booking, _driver, driver_headers = active_ride(client, db_session, passenger_headers, passenger_id)
+    booking, driver, driver_headers = active_ride(client, db_session, passenger_headers, passenger_id)
     incident = activate(client, passenger_headers, booking.id).json()
+
+    driver_list = client.get("/api/v1/drivers/me/emergency-incidents", headers=driver_headers)
+    assert driver_list.status_code == 200
+    assert driver_list.json()["total"] == 1
+    assert driver_list.json()["items"][0]["id"] == incident["id"]
 
     unrelated_headers, unrelated_id = passenger(client, "Unrelated user")
     _other_booking, _other_driver, unrelated_driver_headers = active_ride(
@@ -232,6 +252,12 @@ def test_driver_scope_and_admin_incident_lifecycle_audit(client, db_session):
     }).json()["access_token"]
     admin_headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/api/v1/admin/emergency/incidents", headers=passenger_headers).status_code == 403
+    detail = client.get(
+        f"/api/v1/admin/emergency/incidents/{incident['id']}", headers=admin_headers
+    )
+    assert detail.status_code == 200, detail.text
+    assert [event["status"] for event in detail.json()["status_history"]] == ["active", "acknowledged"]
+    assert detail.json()["status_history"][1]["actor_user_id"] == str(driver.user_id)
     listed = client.get("/api/v1/admin/emergency/incidents?status=acknowledged&limit=10", headers=admin_headers)
     assert listed.status_code == 200, listed.text
     assert listed.json()["total"] == 1
@@ -243,6 +269,7 @@ def test_driver_scope_and_admin_incident_lifecycle_audit(client, db_session):
     assert resolved.status_code == 200, resolved.text
     assert resolved.json()["status"] == "resolved"
     assert [event["status"] for event in resolved.json()["status_history"]] == ["active", "acknowledged", "resolved"]
+    assert resolved.json()["status_history"][-1]["reason"] == "Confirmed safe"
     assert resolved.json()["status_history"][-1]["actor_user_id"] == str(admin.id)
     invalid = client.patch(
         f"/api/v1/admin/emergency/incidents/{incident['id']}/status",
