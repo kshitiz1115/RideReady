@@ -145,7 +145,9 @@ class AssignmentStatus(StrEnum):
 
 
 class EmergencyStatus(StrEnum):
-    OPEN = "open"
+    ACTIVE = "active"
+    # Compatibility alias for the original schema's OPEN state.
+    OPEN = "active"
     ACKNOWLEDGED = "acknowledged"
     RESOLVED = "resolved"
     FALSE_ALARM = "false_alarm"
