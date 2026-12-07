@@ -33,6 +33,7 @@ from app.services.bookings import (
     update_recurring,
 )
 from app.services.matching import cancel_ride_assignments
+from app.services.notifications import enqueue_notification
 
 router = APIRouter(tags=["bookings"])
 passenger_user = require_roles(UserRole.PASSENGER)
@@ -159,6 +160,10 @@ def create_recurring_booking(
 ):
     item = create_recurring(db, passenger_for_user(db, user), data)
     db.add(item)
+    db.flush()
+    enqueue_notification(db, user_id=user.id, category="booking", event_type="recurring_booking.created",
+        event_key=f"recurring_booking.created:{item.id}", title="Recurring rides created",
+        message="Your recurring ride schedule was created.", related_entity_type="recurring_booking", related_entity_id=item.id)
     db.commit()
     db.refresh(item)
     return item
@@ -199,6 +204,18 @@ def pause(recurring_id: UUID, user: User = Depends(passenger_user), db: Session 
             status.HTTP_409_CONFLICT, "Only active recurring bookings can be paused."
         )
     item.status = RecurringBookingStatus.PAUSED
+    transition_key = datetime.now(UTC).isoformat()
+    enqueue_notification(
+        db,
+        user_id=user.id,
+        category="booking",
+        event_type="recurring_booking.paused",
+        event_key=f"recurring_booking.paused:{item.id}:{transition_key}",
+        title="Recurring rides paused",
+        message="Your recurring ride schedule is paused.",
+        related_entity_type="recurring_booking",
+        related_entity_id=item.id,
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -212,6 +229,18 @@ def resume(recurring_id: UUID, user: User = Depends(passenger_user), db: Session
             status.HTTP_409_CONFLICT, "Only paused recurring bookings can be resumed."
         )
     item.status = RecurringBookingStatus.ACTIVE
+    transition_key = datetime.now(UTC).isoformat()
+    enqueue_notification(
+        db,
+        user_id=user.id,
+        category="booking",
+        event_type="recurring_booking.resumed",
+        event_key=f"recurring_booking.resumed:{item.id}:{transition_key}",
+        title="Recurring rides resumed",
+        message="Your recurring ride schedule is active again.",
+        related_entity_type="recurring_booking",
+        related_entity_id=item.id,
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -243,6 +272,17 @@ def cancel_recurring(
             occurrence.cancellation_reason = data.reason
             cancel_ride_assignments(db, "occurrence", occurrence.id, data.reason)
             release_usage(db, occurrence_id=occurrence.id)
+    enqueue_notification(
+        db,
+        user_id=user.id,
+        category="booking",
+        event_type="recurring_booking.cancelled",
+        event_key=f"recurring_booking.cancelled:{item.id}",
+        title="Recurring rides cancelled",
+        message="Your recurring ride schedule was cancelled.",
+        related_entity_type="recurring_booking",
+        related_entity_id=item.id,
+    )
     db.commit()
     db.refresh(item)
     return item
@@ -292,6 +332,13 @@ def mutate_occurrence(
     occurrence.cancellation_reason = f"Skipped: {reason}" if skip else reason
     cancel_ride_assignments(db, "occurrence", occurrence.id, occurrence.cancellation_reason)
     release_usage(db, occurrence_id=occurrence.id)
+    if skip:
+        enqueue_notification(
+            db, user_id=user.id, category="booking", event_type="occurrence.skipped",
+            event_key=f"occurrence.skipped:{occurrence.id}", title="Ride occurrence skipped",
+            message="A ride in your recurring schedule was skipped.",
+            related_entity_type="ride_occurrence", related_entity_id=occurrence.id,
+        )
     db.commit()
     db.refresh(occurrence)
     return occurrence

@@ -459,6 +459,26 @@ def create_offer(db: Session, target: RideTarget, driver_id: UUID, vehicle_id: U
         db, assignment, None, assignment.status, actor=actor,
         reason=(reason or "Administrative assignment") if admin_confirm else "Eligible driver offer created.",
     )
+    from app.db.models import PassengerProfile
+    from app.services.notifications import enqueue_notification
+
+    driver = db.get(DriverProfile, driver_id)
+    if driver:
+        enqueue_notification(
+            db, user_id=driver.user_id, category="assignment", event_type="assignment.offer_created",
+            event_key=f"assignment.offer:{assignment.id}:driver:{driver.user_id}",
+            title="New ride offer", message="A new ride offer is available for your review.",
+            related_entity_type="driver_assignment", related_entity_id=assignment.id,
+        )
+    if admin_confirm:
+        passenger = db.get(PassengerProfile, target.passenger_profile_id)
+        if passenger:
+            enqueue_notification(
+                db, user_id=passenger.user_id, category="assignment", event_type="assignment.assigned",
+                event_key=f"assignment.assigned:{assignment.id}:passenger:{passenger.user_id}",
+                title="Driver assigned", message="A driver has been assigned to your ride.",
+                related_entity_type=target.kind, related_entity_id=target.id,
+            )
     try:
         if admin_confirm:
             _set_assigned(db, target, driver_id, vehicle_id)
@@ -468,6 +488,16 @@ def create_offer(db: Session, target: RideTarget, driver_id: UUID, vehicle_id: U
         raise HTTPException(status.HTTP_409_CONFLICT, "Driver, vehicle, or ride was assigned concurrently.") from exc
     db.refresh(assignment)
     return assignment
+
+
+def _notify_admin_offer_outcome(db: Session, assignment: RideAssignment, event_type: str, title: str, message: str) -> None:
+    from app.services.notifications import enqueue_for_roles
+
+    enqueue_for_roles(
+        db, roles=("admin",), category="assignment", event_type=event_type,
+        event_key=f"{event_type}:{assignment.id}", title=title, message=message,
+        related_entity_type="admin_assignment", related_entity_id=assignment.id,
+    )
 
 
 def reassign_ride(db: Session, assignment_id: UUID, driver_id: UUID, vehicle_id: UUID,
@@ -557,6 +587,8 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
         assignment.responded_at = now
         _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.EXPIRED,
                                   reason="Driver response arrived after offer expiry.")
+        _notify_admin_offer_outcome(db, assignment, "assignment.offer_expired", "Ride offer expired",
+                                    "A driver offer expired without a response.")
         db.commit()
         raise HTTPException(status.HTTP_410_GONE, "Assignment offer has expired.")
     kind = "booking" if assignment.booking_id else "occurrence"
@@ -586,6 +618,8 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
         assignment.rejection_reason = (reason or "Driver declined.")[:500]
         _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.REJECTED,
                                   reason=assignment.rejection_reason)
+        _notify_admin_offer_outcome(db, assignment, "assignment.offer_rejected", "Driver declined an offer",
+                                    "A driver declined a ride offer; the ride remains subject to matching.")
         db.commit()
         db.refresh(assignment)
         return assignment
@@ -624,6 +658,9 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
         actor_user_id=driver.user_id,
         reason=assignment.rejection_reason if not accept else "Accepted by assigned driver.",
     )
+    if not accept:
+        _notify_admin_offer_outcome(db, assignment, "assignment.offer_rejected", "Driver declined an offer",
+                                    "A driver declined a ride offer; the ride remains subject to matching.")
     if accept:
         _set_assigned(db, RideTarget(kind, target_id, item.passenger_profile_id if kind == "booking" else item.recurring_booking.passenger_profile_id,
                                      assignment.starts_at, assignment.ends_at,
@@ -631,6 +668,29 @@ def respond_to_offer(db: Session, assignment_id: UUID, driver: DriverProfile, ac
                                      item.accessibility_requirements if kind == "booking" else item.recurring_booking.accessibility_requirements),
                      assignment.driver_profile_id, assignment.vehicle_id)
         assignment.accepted_by_user_id = driver.user_id
+        from app.db.models import PassengerProfile
+        from app.services.notifications import enqueue_notification
+
+        passenger_profile_id = item.passenger_profile_id if kind == "booking" else item.recurring_booking.passenger_profile_id
+        passenger = db.get(PassengerProfile, passenger_profile_id)
+        if passenger:
+            ride_fk = RideAssignment.booking_id if kind == "booking" else RideAssignment.ride_occurrence_id
+            is_reassignment = db.scalar(select(RideAssignment.id).where(
+                ride_fk == target_id,
+                RideAssignment.status == AssignmentStatus.REASSIGNMENT_REQUIRED,
+            ).limit(1)) is not None
+            event_type = "assignment.reassigned" if is_reassignment else "assignment.assigned"
+            title = "Driver reassigned" if is_reassignment else "Driver assigned"
+            message = (
+                "A replacement driver has accepted your ride assignment."
+                if is_reassignment else "A driver has accepted your ride assignment."
+            )
+            enqueue_notification(
+                db, user_id=passenger.user_id, category="assignment", event_type=event_type,
+                event_key=f"{event_type}:{assignment.id}:passenger:{passenger.user_id}",
+                title=title, message=message,
+                related_entity_type=kind, related_entity_id=target_id,
+            )
     try:
         db.commit()
     except IntegrityError as exc:
@@ -649,6 +709,8 @@ def expire_offers(db: Session) -> int:
         assignment.responded_at = now
         _record_assignment_status(db, assignment, AssignmentStatus.OFFERED, AssignmentStatus.EXPIRED,
                                   reason="Offer expired without a response.")
+        _notify_admin_offer_outcome(db, assignment, "assignment.offer_expired", "Ride offer expired",
+                                    "A driver offer expired without a response.")
     db.commit()
     return len(rows)
 

@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +14,7 @@ from app.db.models import (
     AssignmentStatusEvent,
     Booking,
     DriverProfile,
+    NotificationOutbox,
     PassengerProfile,
     RideAssignment,
     RideOccurrence,
@@ -128,6 +129,11 @@ def test_accessibility_is_hard_filter_then_admin_assignment_and_driver_acceptanc
     assert client.get("/api/v1/drivers/me/assignments", headers=far_driver).json()[0]["id"] == assignment_id
     assert client.get(f"/api/v1/bookings/{booking_id}/assignment", headers=passenger_headers).json()["status"] == "accepted"
     assert db_session.scalar(select(RideAssignment).where(RideAssignment.id == assignment_id)).status is AssignmentStatus.ACCEPTED
+    passenger_id = db_session.scalar(select(PassengerProfile.user_id).where(PassengerProfile.id == db_session.scalar(select(Booking.passenger_profile_id).where(Booking.id == booking_id))))
+    assert db_session.scalar(select(NotificationOutbox.id).where(
+        NotificationOutbox.user_id == passenger_id,
+        NotificationOutbox.event_type == "assignment.assigned",
+    )) is not None
 
     overlapping = _booking(client, passenger_headers, scheduled + timedelta(minutes=30), [])
     assert overlapping.status_code == 201
@@ -159,6 +165,9 @@ def test_non_admin_cannot_inspect_candidates_and_driver_rejection_is_recorded(cl
                            json={"reason": "Not available for this trip"})
     assert rejected.status_code == 200, rejected.text
     assert rejected.json()["status"] == "rejected"
+    assert db_session.scalar(select(NotificationOutbox.id).where(
+        NotificationOutbox.event_type == "assignment.offer_rejected",
+    )) is not None
     assert rejected.json()["rejection_reason"] == "Not available for this trip"
     assert client.get(f"/api/v1/bookings/{booking.json()['id']}/assignment", headers=passenger_headers).json()["status"] is None
     other_passenger = _passenger(client)
@@ -256,7 +265,7 @@ def test_offer_expiration_and_admin_reassignment_preserve_history(client, db_ses
     first_driver, first_id, first_vehicle = _driver(
         client, admin_headers, "First driver", longitude=-122.42, accessible=False,
     )
-    _second_driver, second_id, second_vehicle = _driver(
+    second_driver, second_id, second_vehicle = _driver(
         client, admin_headers, "Second driver", longitude=-122.41, accessible=False,
     )
     booking = _booking(client, passenger_headers, datetime.now(UTC) + timedelta(days=6), [])
@@ -285,6 +294,18 @@ def test_offer_expiration_and_admin_reassignment_preserve_history(client, db_ses
     assert [event.status for event in events] == [AssignmentStatus.ACCEPTED, AssignmentStatus.REASSIGNMENT_REQUIRED]
     assert events[-1].actor_user_id is not None
     assert events[-1].reason == "Driver requested replacement"
+
+    accepted_replacement = client.post(
+        f"/api/v1/drivers/me/assignments/{replacement.json()['id']}/accept",
+        headers=second_driver,
+    )
+    assert accepted_replacement.status_code == 200, accepted_replacement.text
+    reassignment_event = db_session.scalar(select(NotificationOutbox).where(
+        NotificationOutbox.event_type == "assignment.reassigned",
+        NotificationOutbox.related_entity_id == UUID(booking.json()["id"]),
+    ))
+    assert reassignment_event is not None
+    assert reassignment_event.title == "Driver reassigned"
 
 
 def test_passenger_tracking_includes_safe_driver_vehicle_and_history(client, db_session):

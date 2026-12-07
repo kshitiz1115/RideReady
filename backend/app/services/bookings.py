@@ -19,6 +19,7 @@ from app.db.models.enums import (
 from app.schemas.bookings import BookingRead, BookingWrite, Coordinates, RecurringBookingWrite
 from app.services.billing import release_usage, subscription_for_ride
 from app.services.matching import cancel_ride_assignments
+from app.services.notifications import enqueue_notification
 
 
 def passenger_for_user(db: Session, user: User) -> PassengerProfile:
@@ -81,6 +82,18 @@ def create_booking(db: Session, passenger: PassengerProfile, data: BookingWrite)
         passenger_notes=data.notes,
     )
     db.add(booking)
+    db.flush()
+    enqueue_notification(
+        db,
+        user_id=passenger.user_id,
+        category="booking",
+        event_type="booking.created",
+        event_key=f"booking.created:{booking.id}",
+        title="Ride request received",
+        message=f"Your ride request for {booking.scheduled_at.isoformat()} was received.",
+        related_entity_type="booking",
+        related_entity_id=booking.id,
+    )
     db.commit()
     db.refresh(booking)
     return booking_read(db, booking)
@@ -299,4 +312,19 @@ def cancel_booking(db: Session, booking: Booking, reason: str, *, override: bool
     booking.cancellation_reason = reason.strip()
     cancel_ride_assignments(db, "booking", booking.id, reason)
     release_usage(db, booking_id=booking.id)
+    from app.db.models import PassengerProfile
+
+    passenger = db.get(PassengerProfile, booking.passenger_profile_id)
+    if passenger:
+        enqueue_notification(
+            db,
+            user_id=passenger.user_id,
+            category="booking",
+            event_type="booking.cancelled",
+            event_key=f"booking.cancelled:{booking.id}",
+            title="Ride cancelled",
+            message="Your ride booking was cancelled.",
+            related_entity_type="booking",
+            related_entity_id=booking.id,
+        )
     db.commit()

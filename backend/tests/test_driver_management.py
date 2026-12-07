@@ -46,7 +46,7 @@ def application_body():
 
 
 def test_self_onboarding_does_not_grant_driver_role_until_admin_approval(client, db_session):
-    user_id, token = create_account(client, f"driver-{uuid4()}@example.com", "+14155550100")
+    user_id, token = create_account(client, f"driver-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     headers = {"Authorization": f"Bearer {token}"}
     submitted = client.post("/api/v1/drivers/me/application", json=application_body(), headers=headers)
     assert submitted.status_code == 201, submitted.text
@@ -74,7 +74,7 @@ def test_self_onboarding_does_not_grant_driver_role_until_admin_approval(client,
 
 
 def test_vehicle_registration_capabilities_and_admin_review(client, db_session):
-    _, token = create_account(client, f"driver-{uuid4()}@example.com", "+14155550101")
+    _, token = create_account(client, f"driver-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     headers = {"Authorization": f"Bearer {token}"}
     app = client.post("/api/v1/drivers/me/application", json=application_body(), headers=headers)
     profile_id = app.json()["id"]
@@ -109,7 +109,7 @@ def test_private_document_upload_review_and_access_control(client, db_session, t
 
     settings = get_settings()
     monkeypatch.setattr(settings, "driver_document_storage_path", tmp_path)
-    _, token = create_account(client, f"driver-{uuid4()}@example.com", "+14155550102")
+    _, token = create_account(client, f"driver-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     headers = {"Authorization": f"Bearer {token}"}
     application = client.post("/api/v1/drivers/me/application", json=application_body(), headers=headers)
     profile_id = application.json()["id"]
@@ -124,7 +124,7 @@ def test_private_document_upload_review_and_access_control(client, db_session, t
     owner_download = client.get(f"/api/v1/drivers/me/documents/{document_id}", headers=headers)
     assert owner_download.status_code == 200 and owner_download.content.startswith(b"%PDF-")
 
-    _, stranger_token = create_account(client, f"passenger-{uuid4()}@example.com", "+14155550103")
+    _, stranger_token = create_account(client, f"passenger-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     stranger_download = client.get(f"/api/v1/drivers/me/documents/{document_id}", headers={"Authorization": f"Bearer {stranger_token}"})
     assert stranger_download.status_code == 404
 
@@ -141,7 +141,7 @@ def test_private_document_upload_review_and_access_control(client, db_session, t
 
 
 def test_driver_availability_and_schedule_are_owner_and_approval_gated(client, db_session):
-    _, token = create_account(client, f"driver-{uuid4()}@example.com", "+14155550104")
+    _, token = create_account(client, f"driver-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     headers = {"Authorization": f"Bearer {token}"}
     application = client.post("/api/v1/drivers/me/application", json=application_body(), headers=headers)
     profile_id = application.json()["id"]
@@ -157,12 +157,12 @@ def test_driver_availability_and_schedule_are_owner_and_approval_gated(client, d
 
 
 def test_application_resource_is_private_and_rejection_can_be_corrected(client, db_session):
-    _, token = create_account(client, f"driver-{uuid4()}@example.com", "+14155550105")
+    _, token = create_account(client, f"driver-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     headers = {"Authorization": f"Bearer {token}"}
     assert client.post("/api/v1/drivers/me/application", json=application_body()).status_code == 401
     application = client.post("/api/v1/drivers/me/application", json=application_body(), headers=headers)
     profile_id = application.json()["id"]
-    _, stranger_token = create_account(client, f"stranger-{uuid4()}@example.com", "+14155550106")
+    _, stranger_token = create_account(client, f"stranger-{uuid4()}@example.com", f"+1415555{uuid4().int % 10_000:04d}")
     assert client.get("/api/v1/drivers/me", headers={"Authorization": f"Bearer {stranger_token}"}).status_code == 404
 
     _, admin_email = make_admin(db_session)

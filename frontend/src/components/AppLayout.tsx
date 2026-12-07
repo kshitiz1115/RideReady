@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
+import { NotificationBell } from '../features/notifications/NotificationBell';
 
 export function AppLayout() {
   const { user, logout } = useAuth();
@@ -34,6 +35,7 @@ export function AppLayout() {
             : <NavLink to="/driver">Drive with us</NavLink>)}
           {user?.roles.includes('admin') && <><NavLink to="/admin/matching">Matching</NavLink><NavLink to="/admin/assignments">Assignment history</NavLink><NavLink to="/admin/drivers">Operations</NavLink><NavLink to="/admin/billing">Billing</NavLink></>}
         </nav>
+        <NotificationBell />
         {user
           ? <button className="header-action nav-button" type="button" onClick={signOut}>Sign out</button>
           : <NavLink className="header-action" to="/register">Get started <span aria-hidden="true">→</span></NavLink>}

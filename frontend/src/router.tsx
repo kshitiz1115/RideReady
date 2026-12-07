@@ -15,6 +15,7 @@ import { DriverAssignmentDetailsPage, DriverAssignmentsPage, DriverDashboardPage
 import { AdminAssignmentHistoryPage, AdminMatchingDetailPage, AdminMatchingPage, PassengerAssignmentDetailsPage, PassengerAssignmentsPage } from './features/assignments/AssignmentPages';
 import { SubscriptionBillingPage, SubscriptionCheckoutPage, SubscriptionFamilyPage, SubscriptionManagePage, SubscriptionOverviewPage } from './features/subscriptions/SubscriptionPages';
 import { AdminBillingAuditPage, AdminBillingInvoiceDetailPage, AdminBillingInvoicesPage, AdminBillingOverviewPage, AdminBillingPaymentsPage, AdminBillingPlansPage, AdminBillingRefundsPage, AdminBillingRenewalsPage, AdminBillingSubscriptionDetailPage, AdminBillingSubscriptionsPage } from './features/admin-billing/AdminBillingPages';
+import { NotificationCenterPage, NotificationPreferencesPage } from './features/notifications/NotificationPages';
 
 export const router = createBrowserRouter([
   {
@@ -39,6 +40,10 @@ export const router = createBrowserRouter([
         { path: '/passenger/assignments/:targetType/:targetId', element: <PassengerAssignmentDetailsPage /> },
         { path: '/journeys/recurring/:recurringId', element: <RecurringJourneyDetailsPage /> },
         { path: '/journeys/:bookingId', element: <JourneyDetailsPage /> },
+      ] },
+      { element: <ProtectedRoute roles={['passenger', 'driver', 'caregiver', 'admin']} />, children: [
+        { path: '/notifications', element: <NotificationCenterPage /> },
+        { path: '/notifications/preferences', element: <NotificationPreferencesPage /> },
       ] },
       { element: <ProtectedRoute />, children: [{ path: '/driver', element: <DriverPortalPage /> }] },
       { element: <ProtectedRoute roles={['driver']} />, children: [

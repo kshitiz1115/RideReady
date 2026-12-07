@@ -3,11 +3,13 @@ from decimal import Decimal
 
 from fastapi import HTTPException
 from geoalchemy2.elements import WKTElement
+from sqlalchemy import select
 
 from app.db.models import (
     Booking,
     CaregiverRelationship,
     Invoice,
+    NotificationOutbox,
     PassengerProfile,
     SubscriptionPlan,
     User,
@@ -78,6 +80,10 @@ def test_subscription_invoice_and_idempotent_payment(db_session, monkeypatch):
     assert sub.status is SubscriptionStatus.ACTIVE
     assert invoice.status is InvoiceStatus.PAID
     assert first.amount == invoice.total_amount
+    assert db_session.scalar(select(NotificationOutbox.id).where(
+        NotificationOutbox.user_id == user.id,
+        NotificationOutbox.event_type == "subscription.activated",
+    )) is not None
 
 
 def test_subscription_price_terms_are_snapshotted(db_session):

@@ -7,7 +7,12 @@ celery_app = Celery(
     "mobilitymate",
     broker=settings.redis_url,
     backend=settings.redis_url,
-    include=["app.tasks.bookings", "app.tasks.matching", "app.tasks.billing"],
+    include=[
+        "app.tasks.bookings",
+        "app.tasks.matching",
+        "app.tasks.billing",
+        "app.tasks.notifications",
+    ],
 )
 celery_app.conf.update(
     task_serializer="json",
@@ -27,6 +32,14 @@ celery_app.conf.update(
         "process-subscription-renewals": {
             "task": "app.tasks.billing.process_due_renewals",
             "schedule": settings.billing_renewal_interval_seconds,
+        },
+        "process-notification-outbox": {
+            "task": "app.tasks.notifications.process_outbox",
+            "schedule": settings.notification_outbox_interval_seconds,
+        },
+        "enqueue-upcoming-ride-reminders": {
+            "task": "app.tasks.notifications.enqueue_ride_reminders",
+            "schedule": settings.notification_reminder_interval_seconds,
         },
     },
 )

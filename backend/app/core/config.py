@@ -47,6 +47,14 @@ class Settings(BaseSettings):
     billing_grace_period_days: int = 7
     billing_retry_delays_days: list[int] = [1, 3, 5]
     billing_renewal_interval_seconds: int = 3600
+    notification_outbox_interval_seconds: int = 15
+    notification_reminder_interval_seconds: int = 900
+    notification_reminder_window_minutes: int = 60
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    email_from_address: str | None = None
 
     @model_validator(mode="after")
     def validate_security_settings(self) -> "Settings":
@@ -85,6 +93,15 @@ class Settings(BaseSettings):
             and self.billing_payment_provider == "simulated"
         ):
             raise ValueError("The simulated payment provider cannot be enabled in production.")
+        if (
+            self.notification_outbox_interval_seconds < 5
+            or self.notification_reminder_interval_seconds < 60
+        ):
+            raise ValueError("Notification task intervals are out of range.")
+        if self.environment.lower() in {"production", "prod"} and not all(
+            (self.smtp_host, self.email_from_address)
+        ):
+            raise ValueError("Production requires a configured SMTP email provider.")
         return self
 
     @computed_field

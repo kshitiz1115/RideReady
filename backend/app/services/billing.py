@@ -7,7 +7,7 @@ client-supplied amount or payment outcome.
 import calendar
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select
@@ -80,8 +80,8 @@ def _audit(
     transaction: PaymentTransaction | None = None,
     details: dict | None = None,
 ) -> None:
-    db.add(
-        BillingAuditEvent(
+    audit = BillingAuditEvent(
+            id=uuid4(),
             actor_user_id=actor.id if actor else None,
             subscription_id=subscription.id if subscription else None,
             invoice_id=invoice.id if invoice else None,
@@ -89,7 +89,37 @@ def _audit(
             event_type=event,
             details=details or {},
         )
-    )
+    db.add(audit)
+    titles = {
+        "subscription.created": ("Subscription started", "Your subscription was created."),
+        "subscription.pause": ("Subscription paused", "Your subscription was paused."),
+        "subscription.resume": ("Subscription resumed", "Your subscription was resumed."),
+        "subscription.cancel": ("Subscription cancelled", "Your subscription was cancelled."),
+        "payment.succeeded": ("Payment successful", "A subscription payment was successful."),
+        "payment.failed": ("Payment needs attention", "A subscription payment could not be completed."),
+        "payment.refund_processed": ("Refund update", "A refund update is available."),
+    }
+    if subscription is not None and event in titles:
+        from app.services.notifications import enqueue_notification
+
+        event_type = event
+        title, message = titles[event]
+        if details and details.get("renewal") is True:
+            if event == "payment.succeeded":
+                event_type, title, message = "subscription.renewal_succeeded", "Subscription renewed", "Your subscription renewal payment was successful."
+            elif event == "payment.failed":
+                event_type, title, message = "subscription.renewal_failed", "Renewal needs attention", "Your subscription renewal payment could not be completed."
+        if event == "payment.refund_processed" and transaction is not None:
+            if transaction.status is PaymentStatus.FAILED:
+                title, message = "Refund failed", "Your refund could not be completed. Contact support if you need help."
+            elif transaction.status is PaymentStatus.PENDING:
+                title, message = "Refund pending", "Your refund request is still being processed."
+        marker = (transaction.id or audit.id) if transaction else audit.id
+        enqueue_notification(
+            db, user_id=subscription.user_id, category="billing", event_type=event_type,
+            event_key=f"billing:{event_type}:{marker}", title=title, message=message,
+            related_entity_type="subscription", related_entity_id=subscription.id,
+        )
 
 
 def _snapshot(plan: SubscriptionPlan) -> dict:
@@ -472,6 +502,7 @@ def _run_charge(
                 "Payment was not successful.",
             )
     if txn.status is PaymentStatus.SUCCEEDED:
+        first_activation = sub.status in {SubscriptionStatus.PENDING, SubscriptionStatus.TRIALING}
         invoice.status, invoice.paid_at = InvoiceStatus.PAID, now
         if sub.status in {
             SubscriptionStatus.PENDING,
@@ -499,15 +530,23 @@ def _run_charge(
                 ):
                     setattr(sub, dst, getattr(sub, src))
                     setattr(sub, src, None)
-        _audit(
-            db, "payment.succeeded", actor=actor, subscription=sub, invoice=invoice, transaction=txn
-        )
+        _audit(db, "payment.succeeded", actor=actor, subscription=sub, invoice=invoice,
+               transaction=txn, details={"renewal": renewal})
+        if first_activation and sub.status is SubscriptionStatus.ACTIVE:
+            from app.services.notifications import enqueue_notification
+
+            enqueue_notification(db, user_id=sub.user_id, category="billing",
+                event_type="subscription.activated", event_key=f"subscription.activated:{txn.id}",
+                title="Subscription activated", message="Your subscription is active.",
+                related_entity_type="subscription", related_entity_id=sub.id)
     elif txn.status is PaymentStatus.FAILED:
         invoice.status = InvoiceStatus.PAST_DUE
+        grace_started = False
         if renewal:
             sub.status = SubscriptionStatus.GRACE_PERIOD
             sub.retry_count += 1
             if sub.grace_until is None:
+                grace_started = True
                 sub.grace_until = now + timedelta(days=settings.billing_grace_period_days)
             delays = settings.billing_retry_delays_days
             sub.next_renewal_at = (
@@ -522,8 +561,17 @@ def _run_charge(
             subscription=sub,
             invoice=invoice,
             transaction=txn,
-            details={"failure_code": txn.failure_code},
+            details={"failure_code": txn.failure_code, "renewal": renewal},
         )
+        if grace_started:
+            from app.services.notifications import enqueue_notification
+
+            enqueue_notification(db, user_id=sub.user_id, category="billing",
+                event_type="subscription.grace_period_started",
+                event_key=f"subscription.grace_period_started:{txn.id}",
+                title="Subscription grace period started",
+                message="Your renewal payment did not complete; a grace period is now active.",
+                related_entity_type="subscription", related_entity_id=sub.id)
     db.commit()
     db.refresh(txn)
     return txn

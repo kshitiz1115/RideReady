@@ -24,6 +24,7 @@ from app.db.models.driver import (
     DriverProfile,
     DriverVerificationDocument,
 )
+from app.db.models.notification import Notification, NotificationOutbox, NotificationPreference
 from app.db.models.safety import EmergencyIncident, TrustedContact
 from app.db.models.user import User, UserRoleAssignment
 from app.db.models.vehicle import Vehicle, VehicleCapability, vehicle_capability_links
@@ -41,6 +42,9 @@ __all__ = [
     "DriverVerificationDocument",
     "EmergencyIncident",
     "Invoice",
+    "Notification",
+    "NotificationOutbox",
+    "NotificationPreference",
     "PassengerProfile",
     "PaymentTransaction",
     "RecurringBooking",
