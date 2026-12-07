@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { ProtectedRoute } from '../../components/ProtectedRoute';
 import { DriverAssignmentDetailsPage, DriverAssignmentsPage, DriverDashboardPage, DriverOffersPage } from './DriverPortalPages';
+import { DriverEmergencyIncidentsPage } from '../emergency/DriverEmergencyIncidentsPage';
 
 const mocks = vi.hoisted(() => ({
   apiRequest: vi.fn(),
@@ -40,7 +41,7 @@ function renderDriver(element: ReactNode, path = '/') {
 function driverRoutes(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><Routes>
-    <Route element={<ProtectedRoute roles={['driver']} />}><Route path="/driver/dashboard" element={<DriverDashboardPage />} /><Route path="/driver/offers" element={<DriverOffersPage />} /><Route path="/driver/assignments" element={<DriverAssignmentsPage />} /><Route path="/driver/assignments/:assignmentId" element={<DriverAssignmentDetailsPage />} /></Route>
+    <Route element={<ProtectedRoute roles={['driver']} />}><Route path="/driver/dashboard" element={<DriverDashboardPage />} /><Route path="/driver/offers" element={<DriverOffersPage />} /><Route path="/driver/assignments" element={<DriverAssignmentsPage />} /><Route path="/driver/assignments/:assignmentId" element={<DriverAssignmentDetailsPage />} /><Route path="/driver/emergency-incidents" element={<DriverEmergencyIncidentsPage />} /></Route>
     <Route path="/dashboard" element={<div>Dashboard fallback</div>} /><Route path="/login" element={<div>Login page</div>} />
   </Routes></MemoryRouter></QueryClientProvider>);
 }
@@ -172,6 +173,26 @@ describe('driver portal', () => {
     mocks.apiRequest.mockRejectedValue(new Error('Service unavailable'));
     renderDriver(<DriverOffersPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
+  });
+
+  it('lists only returned ride emergency incidents and acknowledges an active incident', async () => {
+    const emergency = { id: 'incident-1', incident_reference: 'SOS-123', status: 'active', incident_type: 'passenger assistance', description: null, ride_type: 'booking', ride_id: 'booking-12345678', driver_profile_id: 'profile-1', latitude: null, longitude: null, occurred_at: new Date().toISOString(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status_history: [] };
+    mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === 'drivers/me/emergency-incidents?limit=30&offset=0') return { items: [emergency], total: 1, limit: 30, offset: 0 };
+      if (path === 'drivers/me/emergency-incidents/incident-1/acknowledge' && init?.method === 'POST') return { ...emergency, status: 'acknowledged' };
+      return [];
+    });
+    driverRoutes('/driver/emergency-incidents');
+    expect(await screen.findByRole('heading', { name: 'SOS-123' })).toBeInTheDocument();
+    expect(screen.getByText('Booking · booking-')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Acknowledge incident' }));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith('drivers/me/emergency-incidents/incident-1/acknowledge', expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('shows a clear empty state for driver emergency incidents', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string) => path === 'drivers/me/emergency-incidents?limit=30&offset=0' ? { items: [], total: 0, limit: 30, offset: 0 } : []);
+    driverRoutes('/driver/emergency-incidents');
+    expect(await screen.findByRole('heading', { name: 'No ride incidents' })).toBeInTheDocument();
   });
 });
 

@@ -27,6 +27,15 @@ const booking = {
   dropoff: { latitude: 37.8, longitude: -122.3 }, passenger_count: 1,
   accessibility_requirements: [], special_assistance_instructions: null, notes: null, cancellation_reason: null,
 };
+const activeBooking = { ...booking, status: 'confirmed' as const };
+const activeAssignment = {
+  status: 'accepted', scheduled_at: new Date(Date.now() - 60_000).toISOString(), ends_at: new Date(Date.now() + 3_600_000).toISOString(),
+};
+const incident = {
+  id: 'incident-1', incident_reference: 'SOS-ABC123', status: 'active', incident_type: 'passenger assistance', description: null,
+  ride_type: 'booking', ride_id: booking.id, driver_profile_id: 'driver-profile', latitude: null, longitude: null,
+  occurred_at: new Date().toISOString(), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status_history: [],
+};
 const recurring = {
   id: 'recurring-1234', frequency: 'weekly', interval_count: 1, weekdays: [0, 2], custom_rule: null,
   starts_on: '2027-01-12', ends_on: null, local_time: '09:00:00', timezone_name: 'UTC', status: 'active',
@@ -147,6 +156,61 @@ describe('passenger booking experience', () => {
     mocks.apiRequest.mockResolvedValue({ ...booking, status: 'cancelled', cancellation_reason: 'Plans changed' });
     await userEvent.click(screen.getByRole('button', { name: 'Cancel ride' }));
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith(`bookings/${booking.id}/cancel`, expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('shows SOS only for an active accepted ride and activates after confirmation with a retry-stable idempotency key', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === `bookings/${booking.id}`) return activeBooking;
+      if (path === `bookings/${booking.id}/assignments`) return { current_assignment: activeAssignment };
+      if (path === 'emergency/incidents' && init?.method === 'POST') return incident;
+      if (path === 'emergency/incidents/incident-1') return incident;
+      return [];
+    });
+    bookingRoutes();
+    expect(await screen.findByRole('heading', { name: 'Ride details' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Request emergency assistance' }));
+    expect(screen.getByText(/does not contact police, ambulance or emergency services/i)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Optional description'), 'Need help boarding');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm SOS request' }));
+    expect(await screen.findByRole('heading', { name: /Incident SOS-ABC123/ })).toBeInTheDocument();
+    const post = mocks.apiRequest.mock.calls.find(([path, init]) => path === 'emergency/incidents' && (init as RequestInit)?.method === 'POST');
+    expect(post).toBeDefined();
+    const options = post?.[1] as RequestInit;
+    expect(options.headers).toEqual({ 'Idempotency-Key': expect.any(String) });
+    expect(JSON.parse(String(options.body))).toMatchObject({ ride_type: 'booking', ride_id: booking.id, description: 'Need help boarding' });
+    expect(screen.getByText(/Status:/i)).toHaveTextContent('active');
+  });
+
+  it('does not offer SOS for a booking outside an accepted active ride window', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string) => path === `bookings/${booking.id}` ? activeBooking : path === `bookings/${booking.id}/assignments` ? { current_assignment: { ...activeAssignment, scheduled_at: new Date(Date.now() - 7_200_000).toISOString(), ends_at: new Date(Date.now() - 3_600_000).toISOString() } } : []);
+    bookingRoutes();
+    expect(await screen.findByRole('heading', { name: 'Ride details' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request emergency assistance' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the same idempotency key when activation is retried after an API error', async () => {
+    let attempt = 0;
+    mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === `bookings/${booking.id}`) return activeBooking;
+      if (path === `bookings/${booking.id}/assignments`) return { current_assignment: activeAssignment };
+      if (path === 'emergency/incidents' && init?.method === 'POST') {
+        attempt += 1;
+        if (attempt === 1) throw new Error('Network interrupted');
+        return incident;
+      }
+      if (path === 'emergency/incidents/incident-1') return incident;
+      return [];
+    });
+    bookingRoutes();
+    await userEvent.click(await screen.findByRole('button', { name: 'Request emergency assistance' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm SOS request' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network interrupted');
+    const retryKey = (mocks.apiRequest.mock.calls.find(([path]) => path === 'emergency/incidents')?.[1] as RequestInit).headers;
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm SOS request' }));
+    await screen.findByRole('heading', { name: /Incident SOS-ABC123/ });
+    const keys = mocks.apiRequest.mock.calls.filter(([path]) => path === 'emergency/incidents').map(([, init]) => (init as RequestInit).headers);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toEqual(retryKey);
   });
 
   it('pauses/resumes a recurring schedule and can skip one generated occurrence', async () => {

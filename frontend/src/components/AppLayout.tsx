@@ -31,7 +31,7 @@ export function AppLayout() {
           {user ? <NavLink to="/dashboard">Dashboard</NavLink> : <NavLink to="/login">Sign in</NavLink>}
           {user?.roles.includes('passenger') && <><NavLink to="/journeys">My journeys</NavLink><NavLink to="/passenger/assignments">Assignments</NavLink><NavLink to="/book">Book a ride</NavLink><NavLink to="/passenger/subscriptions">Subscriptions</NavLink></>}
           {user && (user.roles.includes('driver')
-            ? <><NavLink to="/driver/dashboard">Driver portal</NavLink><NavLink to="/driver/offers">Offers</NavLink><NavLink to="/driver/assignments">Assignments</NavLink></>
+            ? <><NavLink to="/driver/dashboard">Driver portal</NavLink><NavLink to="/driver/offers">Offers</NavLink><NavLink to="/driver/assignments">Assignments</NavLink><NavLink to="/driver/emergency-incidents">Ride safety</NavLink></>
             : <NavLink to="/driver">Drive with us</NavLink>)}
           {user?.roles.includes('admin') && <><NavLink to="/admin/matching">Matching</NavLink><NavLink to="/admin/assignments">Assignment history</NavLink><NavLink to="/admin/drivers">Operations</NavLink><NavLink to="/admin/billing">Billing</NavLink></>}
         </nav>

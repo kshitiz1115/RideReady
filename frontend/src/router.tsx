@@ -16,6 +16,7 @@ import { AdminAssignmentHistoryPage, AdminMatchingDetailPage, AdminMatchingPage,
 import { SubscriptionBillingPage, SubscriptionCheckoutPage, SubscriptionFamilyPage, SubscriptionManagePage, SubscriptionOverviewPage } from './features/subscriptions/SubscriptionPages';
 import { AdminBillingAuditPage, AdminBillingInvoiceDetailPage, AdminBillingInvoicesPage, AdminBillingOverviewPage, AdminBillingPaymentsPage, AdminBillingPlansPage, AdminBillingRefundsPage, AdminBillingRenewalsPage, AdminBillingSubscriptionDetailPage, AdminBillingSubscriptionsPage } from './features/admin-billing/AdminBillingPages';
 import { NotificationCenterPage, NotificationPreferencesPage } from './features/notifications/NotificationPages';
+import { DriverEmergencyIncidentsPage } from './features/emergency/DriverEmergencyIncidentsPage';
 
 export const router = createBrowserRouter([
   {
@@ -51,6 +52,7 @@ export const router = createBrowserRouter([
         { path: '/driver/offers', element: <DriverOffersPage /> },
         { path: '/driver/assignments', element: <DriverAssignmentsPage /> },
         { path: '/driver/assignments/:assignmentId', element: <DriverAssignmentDetailsPage /> },
+        { path: '/driver/emergency-incidents', element: <DriverEmergencyIncidentsPage /> },
       ] },
       { element: <ProtectedRoute roles={['admin']} />, children: [
         { path: '/admin/drivers', element: <AdminDriversPage /> },

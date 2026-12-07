@@ -4,12 +4,15 @@ import { bookingKeys, useBooking, useBookingAction, useOccurrences, useRecurring
 import { ConfirmDialog, EmptyState, ErrorState, formatDateTime, LoadingState, recurrenceLabel, StatusBadge } from '../features/bookings/components';
 import type { RecurringBooking, RideOccurrence } from '../features/bookings/types';
 import { useQueryClient } from '@tanstack/react-query';
+import { usePassengerAssignment } from '../features/assignments/api';
+import { PassengerSosPanel } from '../features/emergency/PassengerSosPanel';
 
 interface PendingAction { path: string; title: string; detail: string; label: string; needsReason: boolean }
 
 export function JourneyDetailsPage() {
   const { bookingId = '' } = useParams();
   const booking = useBooking(bookingId);
+  const assignment = usePassengerAssignment('booking', bookingId);
   const action = useBookingAction();
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [reason, setReason] = useState('');
@@ -44,6 +47,12 @@ export function JourneyDetailsPage() {
         {item.special_assistance_instructions && <p><strong>Assistance:</strong> {item.special_assistance_instructions}</p>}{item.notes && <p><strong>Notes:</strong> {item.notes}</p>}
       </section>
     </div>
+    {item.status === 'confirmed' && assignment.data?.current_assignment?.status === 'accepted' && (() => {
+      const ride = assignment.data.current_assignment;
+      const now = Date.now();
+      const active = new Date(ride.scheduled_at).getTime() <= now && new Date(ride.ends_at).getTime() >= now;
+      return active ? <PassengerSosPanel bookingId={item.id} /> : null;
+    })()}
     {item.cancellation_reason && <div className="booking-alert"><strong>Cancellation reason:</strong> {item.cancellation_reason}</div>}
     {cancellable && <section className="booking-section detail-action-card"><div><h2>Need to change plans?</h2><p>Cancellation eligibility is checked by the service when you submit. Applicable cutoff rules may prevent cancellation.</p></div><button className="button button-secondary" onClick={() => setPending({ path: `bookings/${item.id}/cancel`, title: 'Cancel this ride?', detail: 'This keeps a cancellation record in your history; it does not delete the booking.', label: 'Cancel ride', needsReason: true })}>Cancel booking</button></section>}
     {!cancellable && <p className="booking-field-help">This booking is no longer eligible for passenger cancellation.</p>}
