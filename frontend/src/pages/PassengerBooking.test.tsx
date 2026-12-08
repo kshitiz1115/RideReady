@@ -240,6 +240,36 @@ describe('passenger booking experience', () => {
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith('ride-occurrences/occ-1/skip', expect.objectContaining({ method: 'POST' })));
   });
 
+  it('cancels a recurring schedule and refreshes its status while preserving occurrence history', async () => {
+    let status = 'active';
+    const occurrence = { id: 'occ-1', scheduled_at: '2027-01-12T09:00:00Z', status: 'scheduled', cancelled_at: null, cancellation_reason: null };
+    let occurrences = [occurrence];
+    mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === 'recurring-bookings') return [{ ...recurring, status }];
+      if (path === 'recurring-bookings/recurring-1234/occurrences') return occurrences;
+      if (path === 'recurring-bookings/recurring-1234/cancel' && init?.method === 'POST') {
+        status = 'cancelled';
+        occurrences = [{ ...occurrence, status: 'cancelled', cancellation_reason: 'Plans changed' }];
+        return { ...recurring, status };
+      }
+      return [];
+    });
+    bookingRoutes('/journeys/recurring/recurring-1234');
+    expect(await screen.findByRole('heading', { name: 'Your repeating ride' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel schedule' }));
+    const dialog = screen.getByRole('alertdialog');
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Plans changed');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel schedule' }));
+
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith(
+      'recurring-bookings/recurring-1234/cancel',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ reason: 'Plans changed' }) }),
+    ));
+    await waitFor(() => expect(screen.getAllByText('cancelled').length).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByRole('button', { name: 'Cancel schedule' })).not.toBeInTheDocument();
+    expect(screen.getByText('Plans changed')).toBeInTheDocument();
+  });
+
   it('redirects unauthenticated users from passenger booking routes', async () => {
     mocks.auth.user = null;
     renderPage(<Routes><Route path="/login" element={<h1>Sign in</h1>} /><Route element={<ProtectedRoute roles={['passenger']} />}><Route path="/book" element={<BookingFormPage />} /></Route></Routes>, '/book');

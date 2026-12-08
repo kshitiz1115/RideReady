@@ -16,23 +16,48 @@ See [docs/architecture.md](docs/architecture.md). The React application is in `f
 
 1. Copy `.env.example` to `.env`, set a local `POSTGRES_PASSWORD`, and generate a unique `JWT_SECRET_KEY` of at least 32 bytes. For local plain-HTTP development only, set `AUTH_COOKIE_SECURE=false`; keep Secure cookies enabled in production.
 2. Start dependencies: `docker compose up -d postgres redis`.
-3. Install and run the backend:
+3. Install the backend and its development dependencies:
 
    ```powershell
-   cd backend
+   Set-Location .\backend
    py -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -e ".[dev]"
+   ```
+
+4. In a backend terminal, start FastAPI:
+
+   ```powershell
+   Set-Location .\backend
+   .\.venv\Scripts\Activate.ps1
    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
    ```
 
-4. In another terminal, install and run the frontend:
+5. In another terminal, install and start the frontend:
 
    ```powershell
-   cd frontend
+   Set-Location .\frontend
    npm install
    npm run dev
    ```
+
+6. In a separate backend terminal, start a Celery worker:
+
+   ```powershell
+   Set-Location .\backend
+   .\.venv\Scripts\Activate.ps1
+   celery -A app.tasks.celery_app.celery_app worker --loglevel=INFO --pool=solo
+   ```
+
+7. In another backend terminal, start Celery Beat:
+
+   ```powershell
+   Set-Location .\backend
+   .\.venv\Scripts\Activate.ps1
+   celery -A app.tasks.celery_app.celery_app beat --loglevel=INFO
+   ```
+
+The worker executes queued tasks; Beat enqueues the configured recurring-occurrence generation, ride matching, subscription renewal, notification outbox, and reminder tasks. Both processes must be running for those scheduled workflows.
 
 The web app is at `http://localhost:5173`; API liveness is at `http://localhost:8000/api/v1/health`. OpenAPI docs are at `/docs`.
 
@@ -52,7 +77,7 @@ From `backend/`, run `alembic upgrade head` after starting PostgreSQL/PostGIS. T
 - Backend tests: `cd backend && python -m pytest`
 - Backend lint: `cd backend && ruff check app tests migrations`
 
-The Vite frontend reads `VITE_API_BASE_URL` at build time from the root `.env`. The API foundation includes a Celery application configured to use Redis as broker and result backend, but deliberately defines no placeholder jobs. WebSocket endpoints and domain behavior are deferred until a concrete feature requires them.
+The Vite frontend reads `VITE_API_BASE_URL` at build time from the root `.env`. Celery uses Redis as its broker and result backend. WebSocket endpoints and domain behavior are deferred until a concrete feature requires them.
 
 ## Security note
 

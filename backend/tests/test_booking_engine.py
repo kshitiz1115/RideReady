@@ -37,6 +37,25 @@ def booking_payload(scheduled=None):
     }
 
 
+def create_recurring_schedule(client, headers):
+    start = date.today() + timedelta(days=1)
+    return client.post(
+        "/api/v1/recurring-bookings",
+        json={
+            "frequency": "daily",
+            "starts_on": start.isoformat(),
+            "ends_on": (start + timedelta(days=3)).isoformat(),
+            "local_time": "11:00:00",
+            "timezone_name": "UTC",
+            "pickup_label": "Home",
+            "pickup": {"latitude": 10, "longitude": 20},
+            "dropoff_label": "Clinic",
+            "dropoff": {"latitude": 11, "longitude": 21},
+        },
+        headers=headers,
+    )
+
+
 def test_booking_create_retrieve_ownership_and_validation(client):
     headers, _ = create_passenger(client)
     created = client.post("/api/v1/bookings", json=booking_payload(), headers=headers)
@@ -145,3 +164,60 @@ def test_occurrence_skip_cancel_and_booking_history_preserve_records(client, db_
     assert skipped.status_code == 200 and skipped.json()["status"] == "cancelled"
     stored = db_session.get(RideOccurrence, occurrence["id"])
     assert stored is not None and stored.cancellation_reason == "Skipped: Unavailable"
+
+
+def test_recurring_schedule_cancellation_preserves_occurrence_history(client, db_session):
+    headers, _ = create_passenger(client, "cancel-recurring@example.com", "+14155550125")
+    created = create_recurring_schedule(client, headers)
+    assert created.status_code == 201, created.text
+    recurring = created.json()
+
+    assert generate_occurrences(db_session, horizon_days=5) > 0
+    before = client.get(
+        f"/api/v1/recurring-bookings/{recurring['id']}/occurrences", headers=headers
+    )
+    assert before.status_code == 200 and before.json()
+    occurrence_ids = {item["id"] for item in before.json()}
+
+    cancelled = client.post(
+        f"/api/v1/recurring-bookings/{recurring['id']}/cancel",
+        json={"reason": "Plans changed"},
+        headers=headers,
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["id"] == recurring["id"]
+    assert cancelled.json()["status"] == "cancelled"
+
+    after = client.get(
+        f"/api/v1/recurring-bookings/{recurring['id']}/occurrences", headers=headers
+    )
+    assert after.status_code == 200
+    assert {item["id"] for item in after.json()} == occurrence_ids
+    assert all(item["status"] == "cancelled" for item in after.json())
+    assert all(item["cancellation_reason"] == "Plans changed" for item in after.json())
+
+
+def test_recurring_schedule_cancellation_is_owner_scoped_and_not_repeatable(client):
+    owner_headers, _ = create_passenger(
+        client, "cancel-recurring-owner@example.com", "+14155550126"
+    )
+    other_headers, _ = create_passenger(
+        client, "cancel-recurring-other@example.com", "+14155550127"
+    )
+    created = create_recurring_schedule(client, owner_headers)
+    assert created.status_code == 201, created.text
+    cancel_url = f"/api/v1/recurring-bookings/{created.json()['id']}/cancel"
+
+    unauthorized = client.post(
+        cancel_url, json={"reason": "Not my schedule"}, headers=other_headers
+    )
+    assert unauthorized.status_code == 404
+
+    cancelled = client.post(
+        cancel_url, json={"reason": "Plans changed"}, headers=owner_headers
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    repeated = client.post(
+        cancel_url, json={"reason": "Another attempt"}, headers=owner_headers
+    )
+    assert repeated.status_code == 409
