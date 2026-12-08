@@ -11,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -89,6 +90,9 @@ class AccessibilityRequirement(TimestampMixin, Base):
     requires_lift: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     requires_transfer_assistance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str | None] = mapped_column(String(500))
+    required_qualifications: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
     passenger_profile: Mapped[PassengerProfile] = relationship(back_populates="accessibility_requirements")
 

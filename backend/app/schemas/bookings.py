@@ -102,6 +102,7 @@ class BookingRead(BaseModel):
     notes: str | None
     cancellation_reason: str | None
     subscription_id: UUID | None = None
+    created_by_user_id: UUID | None = None
 
 
 class CancelWrite(BaseModel):
@@ -124,6 +125,7 @@ class RecurringBookingRead(BaseModel):
     dropoff_label: str
     passenger_count: int
     subscription_id: UUID | None = None
+    created_by_user_id: UUID | None = None
 
 
 class OccurrenceRead(BaseModel):

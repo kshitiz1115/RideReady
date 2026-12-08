@@ -22,6 +22,7 @@ from app.db.models.driver import (
     DriverAvailabilitySchedule,
     DriverCapability,
     DriverProfile,
+    DriverQualification,
     DriverVerificationDocument,
 )
 from app.db.models.notification import Notification, NotificationOutbox, NotificationPreference
@@ -39,6 +40,7 @@ __all__ = [
     "DriverAvailabilitySchedule",
     "DriverCapability",
     "DriverProfile",
+    "DriverQualification",
     "DriverVerificationDocument",
     "EmergencyIncident",
     "EmergencyIncidentStatusEvent",

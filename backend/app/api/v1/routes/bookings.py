@@ -3,16 +3,25 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.api.dependencies import require_roles
+from app.api.dependencies import active_user, require_roles
 from app.db.dependencies import get_db
-from app.db.models import Booking, PassengerProfile, RecurringBooking, RideOccurrence, User
+from app.db.models import (
+    Booking,
+    CaregiverRelationship,
+    PassengerProfile,
+    RecurringBooking,
+    RideOccurrence,
+    User,
+)
 from app.db.models.enums import (
     BookingStatus,
-    RecurringBookingStatus,
-    RideOccurrenceStatus,
+    CaregiverPermission,
     InterfaceMode,
+    RecurringBookingStatus,
+    RelationshipStatus,
+    RideOccurrenceStatus,
     UserRole,
 )
 from app.schemas.bookings import (
@@ -39,6 +48,27 @@ from app.services.notifications import enqueue_notification
 router = APIRouter(tags=["bookings"])
 passenger_user = require_roles(UserRole.PASSENGER)
 admin_user = require_roles(UserRole.ADMIN)
+
+
+def guardian_child_passenger(db: Session, guardian: User, child_user_id: UUID) -> PassengerProfile:
+    child = db.scalar(select(User).where(User.id == child_user_id).options(selectinload(User.passenger_profile)))
+    if child is None or child.passenger_profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Linked child account was not found.")
+    passenger = child.passenger_profile
+    if passenger.interface_mode is not InterfaceMode.CHILD:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "This child account is not in child mode.")
+    relationship = db.scalar(select(CaregiverRelationship).where(
+        CaregiverRelationship.passenger_profile_id == passenger.id,
+        CaregiverRelationship.caregiver_user_id == guardian.id,
+        CaregiverRelationship.status == RelationshipStatus.ACTIVE,
+        CaregiverRelationship.permission_level.in_([
+            CaregiverPermission.MANAGE_BOOKINGS,
+            CaregiverPermission.FULL,
+        ]),
+    ))
+    if relationship is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "An authorized guardian relationship was not found.")
+    return passenger
 
 
 def require_child_booking_authorization(db: Session, passenger: PassengerProfile, user: User) -> None:
@@ -83,6 +113,67 @@ def create_one(
     passenger = passenger_for_user(db, user)
     require_child_booking_authorization(db, passenger, user)
     return create_booking(db, passenger, data)
+
+
+@router.post("/guardian/child-profiles/{child_user_id}/bookings", response_model=BookingRead, status_code=status.HTTP_201_CREATED)
+def guardian_create_booking(
+    child_user_id: UUID,
+    data: BookingWrite,
+    guardian: User = Depends(active_user),
+    db: Session = Depends(get_db),
+):
+    passenger = guardian_child_passenger(db, guardian, child_user_id)
+    result = create_booking(db, passenger, data, created_by_user_id=guardian.id)
+    enqueue_notification(
+        db,
+        user_id=guardian.id,
+        category="booking",
+        event_type="booking.created_for_child",
+        event_key=f"booking.created_for_child:{result.id}:{guardian.id}",
+        title="Child ride request created",
+        message="A ride request was created for your linked child.",
+        related_entity_type="booking",
+        related_entity_id=result.id,
+    )
+    db.commit()
+    return result
+
+
+@router.get("/guardian/child-profiles/{child_user_id}/bookings", response_model=list[BookingRead])
+def guardian_list_child_bookings(
+    child_user_id: UUID,
+    guardian: User = Depends(active_user),
+    db: Session = Depends(get_db),
+):
+    passenger = guardian_child_passenger(db, guardian, child_user_id)
+    items = db.scalars(
+        select(Booking)
+        .where(Booking.passenger_profile_id == passenger.id)
+        .order_by(Booking.scheduled_at.desc())
+    ).all()
+    return [booking_read(db, item) for item in items]
+
+
+@router.post("/guardian/child-profiles/{child_user_id}/bookings/{booking_id}/cancel", response_model=BookingRead)
+def guardian_cancel_child_booking(
+    child_user_id: UUID,
+    booking_id: UUID,
+    data: CancelWrite,
+    guardian: User = Depends(active_user),
+    db: Session = Depends(get_db),
+):
+    passenger = guardian_child_passenger(db, guardian, child_user_id)
+    booking = db.scalar(
+        select(Booking).where(
+            Booking.id == booking_id,
+            Booking.passenger_profile_id == passenger.id,
+        )
+    )
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Child booking was not found.")
+    cancel_booking(db, booking, data.reason)
+    db.refresh(booking)
+    return booking_read(db, booking)
 
 
 @router.get("/bookings", response_model=list[BookingRead])
@@ -181,6 +272,44 @@ def create_recurring_booking(
     enqueue_notification(db, user_id=user.id, category="booking", event_type="recurring_booking.created",
         event_key=f"recurring_booking.created:{item.id}", title="Recurring rides created",
         message="Your recurring ride schedule was created.", related_entity_type="recurring_booking", related_entity_id=item.id)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.post("/guardian/child-profiles/{child_user_id}/recurring-bookings", response_model=RecurringBookingRead, status_code=status.HTTP_201_CREATED)
+def guardian_create_recurring(
+    child_user_id: UUID,
+    data: RecurringBookingWrite,
+    guardian: User = Depends(active_user),
+    db: Session = Depends(get_db),
+):
+    passenger = guardian_child_passenger(db, guardian, child_user_id)
+    item = create_recurring(db, passenger, data, created_by_user_id=guardian.id)
+    db.add(item)
+    db.flush()
+    enqueue_notification(
+        db,
+        user_id=child_user_id,
+        category="booking",
+        event_type="recurring_booking.created_by_guardian",
+        event_key=f"recurring_booking.created_by_guardian:{item.id}",
+        title="Recurring rides created by guardian",
+        message="Your guardian created a recurring ride schedule.",
+        related_entity_type="recurring_booking",
+        related_entity_id=item.id,
+    )
+    enqueue_notification(
+        db,
+        user_id=guardian.id,
+        category="booking",
+        event_type="recurring_booking.created_for_child",
+        event_key=f"recurring_booking.created_for_child:{item.id}:{guardian.id}",
+        title="Child recurring rides created",
+        message="A recurring ride schedule was created for your linked child.",
+        related_entity_type="recurring_booking",
+        related_entity_id=item.id,
+    )
     db.commit()
     db.refresh(item)
     return item

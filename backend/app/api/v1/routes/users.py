@@ -89,12 +89,43 @@ def update_my_passenger_profile(
     data: PassengerProfilePatch, user: User = Depends(active_user), db: Session = Depends(get_db)
 ) -> PassengerProfileRead:
     profile = passenger_for_user(db, user)
+    if profile.interface_mode is not None and profile.interface_mode.value == "child":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Child profiles must be managed by an authorized guardian.",
+        )
     changes = data.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "At least one profile field is required.")
     apply_passenger_changes(profile, changes, db)
     db.refresh(profile)
     return PassengerProfileRead.model_validate(profile)
+
+
+@router.get("/users/me/caregiver-children")
+def list_caregiver_children(
+    user: User = Depends(active_user), db: Session = Depends(get_db)
+) -> list[dict]:
+    relationships = db.scalars(
+        select(CaregiverRelationship)
+        .where(
+            CaregiverRelationship.caregiver_user_id == user.id,
+            CaregiverRelationship.status == RelationshipStatus.ACTIVE,
+        )
+        .options(
+            selectinload(CaregiverRelationship.passenger_profile).selectinload(PassengerProfile.user)
+        )
+    ).all()
+    return [
+        {
+            "relationship_id": relationship.id,
+            "permission_level": relationship.permission_level,
+            "child_user_id": relationship.passenger_profile.user_id,
+            "child_name": relationship.passenger_profile.user.full_name,
+            "interface_mode": relationship.passenger_profile.interface_mode,
+        }
+        for relationship in relationships
+    ]
 
 
 @router.get("/users/{user_id}/passenger-profile", response_model=PassengerProfileRead)

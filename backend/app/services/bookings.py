@@ -56,10 +56,11 @@ def booking_read(db: Session, booking: Booking) -> BookingRead:
         notes=booking.passenger_notes,
         cancellation_reason=booking.cancellation_reason,
         subscription_id=booking.subscription_id,
+        created_by_user_id=booking.created_by_user_id,
     )
 
 
-def create_booking(db: Session, passenger: PassengerProfile, data: BookingWrite) -> BookingRead:
+def create_booking(db: Session, passenger: PassengerProfile, data: BookingWrite, created_by_user_id=None) -> BookingRead:
     now = datetime.now(UTC)
     if data.scheduled_at.astimezone(UTC) < now + timedelta(minutes=5):
         raise HTTPException(
@@ -69,6 +70,7 @@ def create_booking(db: Session, passenger: PassengerProfile, data: BookingWrite)
         subscription_for_ride(db, data.subscription_id, passenger.user_id)
     booking = Booking(
         passenger_profile_id=passenger.id,
+        created_by_user_id=created_by_user_id,
         subscription_id=data.subscription_id,
         status=BookingStatus.REQUESTED,
         scheduled_at=data.scheduled_at.astimezone(UTC),
@@ -100,7 +102,7 @@ def create_booking(db: Session, passenger: PassengerProfile, data: BookingWrite)
 
 
 def create_recurring(
-    db: Session, passenger: PassengerProfile, data: RecurringBookingWrite
+    db: Session, passenger: PassengerProfile, data: RecurringBookingWrite, created_by_user_id=None
 ) -> RecurringBooking:
     try:
         ZoneInfo(data.timezone_name)
@@ -110,6 +112,7 @@ def create_recurring(
         subscription_for_ride(db, data.subscription_id, passenger.user_id)
     return RecurringBooking(
         passenger_profile_id=passenger.id,
+        created_by_user_id=created_by_user_id,
         subscription_id=data.subscription_id,
         frequency=data.frequency,
         interval_count=data.interval_count,

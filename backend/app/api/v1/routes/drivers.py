@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.db.dependencies import get_db
 from app.db.models import (
     DriverAvailabilitySchedule,
+    DriverQualification,
     DriverVerificationDocument,
     User,
     Vehicle,
@@ -23,6 +24,8 @@ from app.schemas.drivers import (
     DriverAvailabilityWrite,
     DriverDocumentRead,
     DriverProfileRead,
+    DriverQualificationRead,
+    DriverQualificationWrite,
     VehicleRead,
     VehicleWrite,
 )
@@ -38,6 +41,57 @@ from app.services.matching import invalidate_driver_assignments
 
 router = APIRouter(prefix="/drivers", tags=["drivers"])
 driver_user = require_roles(UserRole.DRIVER)
+
+
+@router.get("/me/qualifications", response_model=list[DriverQualificationRead])
+def list_my_qualifications(user: User = Depends(driver_user), db: Session = Depends(get_db)):
+    profile = get_driver_profile(db, user.id)
+    return list(db.scalars(
+        select(DriverQualification)
+        .where(DriverQualification.driver_profile_id == profile.id)
+        .order_by(DriverQualification.updated_at.desc())
+    ))
+
+
+@router.post("/me/qualifications", response_model=DriverQualificationRead, status_code=status.HTTP_201_CREATED)
+def submit_qualification(data: DriverQualificationWrite, user: User = Depends(driver_user), db: Session = Depends(get_db)):
+    profile = get_driver_profile(db, user.id)
+    if data.supporting_document_id is not None:
+        document = db.scalar(select(DriverVerificationDocument).where(
+            DriverVerificationDocument.id == data.supporting_document_id,
+            DriverVerificationDocument.driver_profile_id == profile.id,
+        ))
+        if document is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Supporting document was not found.")
+    existing = db.scalar(select(DriverQualification).where(
+        DriverQualification.driver_profile_id == profile.id,
+        DriverQualification.qualification_type == data.qualification_type,
+    ).with_for_update())
+    if existing is not None:
+        if existing.status is VerificationStatus.VERIFIED:
+            raise HTTPException(status.HTTP_409_CONFLICT, "This qualification is already verified.")
+        existing.description = data.description
+        existing.expires_at = data.expires_at
+        existing.supporting_document_id = data.supporting_document_id
+        existing.status = VerificationStatus.PENDING
+        existing.review_reason = None
+        existing.verified_at = None
+        existing.reviewed_by_user_id = None
+        db.commit()
+        db.refresh(existing)
+        return existing
+    qualification = DriverQualification(
+        driver_profile_id=profile.id,
+        qualification_type=data.qualification_type,
+        description=data.description.strip(),
+        expires_at=data.expires_at,
+        supporting_document_id=data.supporting_document_id,
+        status=VerificationStatus.PENDING,
+    )
+    db.add(qualification)
+    db.commit()
+    db.refresh(qualification)
+    return qualification
 
 
 @router.post("/me/application", response_model=DriverProfileRead, status_code=status.HTTP_201_CREATED)

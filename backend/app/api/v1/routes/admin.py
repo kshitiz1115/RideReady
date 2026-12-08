@@ -12,6 +12,7 @@ from app.db.dependencies import get_db
 from app.db.models import (
     DriverAuditEvent,
     DriverProfile,
+    DriverQualification,
     DriverVerificationDocument,
     User,
     UserRoleAssignment,
@@ -26,6 +27,8 @@ from app.schemas.drivers import (
     DriverDecisionWrite,
     DriverDocumentRead,
     DriverProfileRead,
+    DriverQualificationRead,
+    DriverQualificationReview,
     VehicleDecisionWrite,
     VehicleRead,
 )
@@ -38,6 +41,49 @@ from app.services.matching import invalidate_vehicle_assignments
 
 router = APIRouter(prefix="/admin", tags=["administration"])
 admin_user = require_roles(UserRole.ADMIN)
+
+
+@router.get("/qualifications", response_model=list[DriverQualificationRead])
+def list_qualifications(_: User = Depends(admin_user), db: Session = Depends(get_db)):
+    qualifications = db.scalars(
+        select(DriverQualification).order_by(DriverQualification.updated_at.desc())
+    ).all()
+    return qualifications
+
+
+@router.post("/qualifications/{qualification_id}/review", response_model=DriverQualificationRead)
+def review_qualification(
+    qualification_id: UUID,
+    data: DriverQualificationReview,
+    admin: User = Depends(admin_user),
+    db: Session = Depends(get_db),
+):
+    qualification = db.scalar(
+        select(DriverQualification).where(DriverQualification.id == qualification_id).with_for_update()
+    )
+    if qualification is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Qualification was not found.")
+    history = list(qualification.review_history or [])
+    history.append({
+        "status": data.status.value,
+        "reason": data.reason.strip() if data.reason else None,
+        "reviewed_by_user_id": str(admin.id),
+        "reviewed_at": datetime.now(UTC).isoformat(),
+    })
+    qualification.status = data.status
+    qualification.review_reason = data.reason if data.status is VerificationStatus.REJECTED else None
+    qualification.reviewed_by_user_id = admin.id
+    qualification.verified_at = datetime.now(UTC) if data.status is VerificationStatus.VERIFIED else None
+    qualification.review_history = history
+    db.add(DriverAuditEvent(
+        driver_profile_id=qualification.driver_profile_id,
+        actor_user_id=admin.id,
+        action=f"qualification_{data.status.value}",
+        details=f"{qualification.qualification_type.value}: {data.reason or ''}",
+    ))
+    db.commit()
+    db.refresh(qualification)
+    return qualification
 
 
 @router.put("/drivers/{driver_profile_id}/assistance-capabilities", response_model=list[str])

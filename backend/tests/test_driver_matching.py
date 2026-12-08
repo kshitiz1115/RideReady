@@ -259,6 +259,59 @@ def test_account_availability_radius_and_capacity_are_hard_eligibility_filters(c
     assert client.get(f"/api/v1/admin/bookings/{larger_booking.json()['id']}/candidates", headers=admin_headers).json() == []
 
 
+def test_missing_pending_and_rejected_qualifications_block_matching(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    driver_headers, driver_id, vehicle_id = _driver(
+        client, admin_headers, "Qualification candidate", longitude=-122.42, accessible=True,
+        capabilities=["transfer_assistance"],
+    )
+    booking = _booking(
+        client,
+        passenger_headers,
+        datetime.now(UTC) + timedelta(days=5),
+        [{"need": "transfer_assistance", "required_qualifications": ["transfer_assistance"]}],
+    )
+    assert booking.status_code == 201
+    path = f"/api/v1/admin/bookings/{booking.json()['id']}/candidates"
+    assert client.get(path, headers=admin_headers).json() == []
+
+    submitted = client.post(
+        "/api/v1/drivers/me/qualifications",
+        headers=driver_headers,
+        json={"qualification_type": "transfer_assistance", "description": "Platform-reviewed transfer assistance capability"},
+    )
+    assert submitted.status_code == 201, submitted.text
+    qualification_id = submitted.json()["id"]
+    assert client.get(path, headers=admin_headers).json() == []
+
+    rejected = client.post(
+        f"/api/v1/admin/qualifications/{qualification_id}/review",
+        headers=admin_headers,
+        json={"status": "rejected", "reason": "Supporting evidence was not sufficient"},
+    )
+    assert rejected.status_code == 200
+    assert client.get(path, headers=admin_headers).json() == []
+
+    approved = client.post(
+        f"/api/v1/admin/qualifications/{qualification_id}/review",
+        headers=admin_headers,
+        json={"status": "verified"},
+    )
+    assert approved.status_code == 200
+    history = approved.json()["review_history"]
+    assert [entry["status"] for entry in history] == ["rejected", "verified"]
+    granted = client.put(
+        f"/api/v1/admin/drivers/{driver_id}/assistance-capabilities",
+        headers=admin_headers,
+        json={"capabilities": ["transfer_assistance"]},
+    )
+    assert granted.status_code == 200
+    candidates = client.get(path, headers=admin_headers)
+    assert candidates.status_code == 200
+    assert [(item["driver_profile_id"], item["vehicle_id"]) for item in candidates.json()] == [(driver_id, vehicle_id)]
+
+
 def test_offer_expiration_and_admin_reassignment_preserve_history(client, db_session):
     admin_headers = _admin(client, db_session)
     passenger_headers = _passenger(client)

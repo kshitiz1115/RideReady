@@ -114,6 +114,7 @@ def _profile_accessibility(requirements: list[AccessibilityRequirement]) -> list
         "requires_ramp": item.requires_ramp,
         "requires_lift": item.requires_lift,
         "requires_transfer_assistance": item.requires_transfer_assistance,
+        "required_qualifications": list(item.required_qualifications or []),
     } for item in requirements]
 
 
@@ -212,6 +213,7 @@ def discover_candidates(db: Session, target: RideTarget, exclude_driver_ids: set
                     func.ST_DWithin(DriverProfile.location, pickup, settings.matching_pickup_radius_meters))
              .options(selectinload(DriverProfile.availability_schedules),
                       selectinload(DriverProfile.assistance_capabilities).selectinload(DriverCapability.capability),
+                      selectinload(DriverProfile.qualifications),
                       selectinload(Vehicle.capabilities)))
     rows = db.execute(query).all()
     candidates: list[Candidate] = []
@@ -243,6 +245,19 @@ def discover_candidates(db: Session, target: RideTarget, exclude_driver_ids: set
         }
         if not driver_required.issubset(driver_codes):
             continue
+        required_qualification_types = {
+            str(value)
+            for requirement in target.requirements
+            for value in (requirement.get("required_qualifications") or [])
+        }
+        qualified_types = {
+            item.qualification_type.value
+            for item in driver.qualifications
+            if item.status is VerificationStatus.VERIFIED
+            and (item.expires_at is None or item.expires_at >= target.starts_at.date())
+        }
+        if not required_qualification_types.issubset(qualified_types):
+            continue
         driver_conflict_query = select(RideAssignment.id).where(
             RideAssignment.status.in_([AssignmentStatus.OFFERED, AssignmentStatus.ACCEPTED]),
             RideAssignment.driver_profile_id == driver.id,
@@ -261,7 +276,13 @@ def discover_candidates(db: Session, target: RideTarget, exclude_driver_ids: set
         meters = float(meters)
         distance_score = max(0.0, 1.0 - meters / settings.matching_pickup_radius_meters)
         experience_score = min(1.0, (driver.years_experience or 0) / 20.0)
-        qualification_score = min(1.0, len(driver_codes) / 8.0)
+        verified_qualification_count = sum(
+            1
+            for item in driver.qualifications
+            if item.status is VerificationStatus.VERIFIED
+            and (item.expires_at is None or item.expires_at >= target.starts_at.date())
+        )
+        qualification_score = min(1.0, verified_qualification_count / 8.0)
         score = (
             distance_score * settings.matching_distance_weight
             + experience_score * settings.matching_experience_weight
@@ -296,6 +317,7 @@ def evaluate_candidate_eligibility(db: Session, target: RideTarget) -> list[dict
             selectinload(DriverProfile.availability_schedules),
             selectinload(DriverProfile.assistance_capabilities).selectinload(DriverCapability.capability),
             selectinload(DriverProfile.vehicles).selectinload(Vehicle.capabilities),
+            selectinload(DriverProfile.qualifications),
             selectinload(User.role_assignments),
         )
     ).all()
@@ -359,6 +381,32 @@ def evaluate_candidate_eligibility(db: Session, target: RideTarget) -> list[dict
                 f"driver_assistance_capability_missing:{capability.value}"
                 for capability in sorted(driver_requirements - driver_codes, key=lambda item: item.value)
             )
+            required_qualification_types = {
+                str(value)
+                for requirement in target.requirements
+                for value in (requirement.get("required_qualifications") or [])
+            }
+            qualification_by_type = {
+                item.qualification_type.value: item
+                for item in driver.qualifications
+            }
+            for qualification_type in sorted(required_qualification_types):
+                item = qualification_by_type.get(qualification_type)
+                if item is None:
+                    reasons.append(f"required_qualification_missing:{qualification_type}")
+                elif item.status is VerificationStatus.PENDING:
+                    reasons.append(f"required_qualification_pending:{qualification_type}")
+                elif item.status is VerificationStatus.UNDER_REVIEW:
+                    reasons.append(f"required_qualification_under_review:{qualification_type}")
+                elif item.status is VerificationStatus.REJECTED:
+                    reasons.append(f"required_qualification_rejected:{qualification_type}")
+                elif item.status is VerificationStatus.EXPIRED or (
+                    item.expires_at is not None
+                    and item.expires_at < target.starts_at.date()
+                ):
+                    reasons.append(f"required_qualification_expired:{qualification_type}")
+                elif item.status is not VerificationStatus.VERIFIED:
+                    reasons.append(f"required_qualification_unavailable:{qualification_type}")
             driver_conflict = db.scalar(select(RideAssignment.id).where(
                 RideAssignment.status.in_([AssignmentStatus.OFFERED, AssignmentStatus.ACCEPTED]),
                 RideAssignment.driver_profile_id == driver.id,
@@ -380,8 +428,13 @@ def evaluate_candidate_eligibility(db: Session, target: RideTarget) -> list[dict
         experience_score = min(1.0, (driver.years_experience or 0) / 20.0)
         qualification_score = 0.0
         if vehicle is not None:
-            driver_codes = {link.capability.code for link in driver.assistance_capabilities}
-            qualification_score = min(1.0, len(driver_codes) / 8.0)
+            verified_qualification_count = sum(
+                1
+                for item in driver.qualifications
+                if item.status is VerificationStatus.VERIFIED
+                and (item.expires_at is None or item.expires_at >= target.starts_at.date())
+            )
+            qualification_score = min(1.0, verified_qualification_count / 8.0)
         score = (
             distance_score * settings.matching_distance_weight
             + experience_score * settings.matching_experience_weight

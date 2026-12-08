@@ -11,6 +11,7 @@ from app.db.models.enums import (
     CaregiverPermission,
     InterfaceMode,
     MobilityDevice,
+    QualificationType,
     UserRole,
     VerificationStatus,
 )
@@ -25,6 +26,7 @@ class AccessibilityRequirementRead(BaseModel):
     requires_lift: bool
     requires_transfer_assistance: bool
     notes: str | None
+    required_qualifications: list[str]
 
 
 class PassengerProfileRead(BaseModel):
@@ -44,6 +46,15 @@ class AccessibilityRequirementWrite(BaseModel):
     requires_lift: bool = False
     requires_transfer_assistance: bool = False
     notes: str | None = Field(default=None, max_length=500)
+    required_qualifications: list[str] = Field(default_factory=list, max_length=16)
+
+    @field_validator("required_qualifications")
+    @classmethod
+    def validate_required_qualifications(cls, values: list[str]):
+        allowed = {item.value for item in QualificationType}
+        if len(values) != len(set(values)) or not set(values).issubset(allowed):
+            raise ValueError("Choose unique supported qualification types.")
+        return values
 
     @model_validator(mode="after")
     def validate_wheelchair_requirement(self):

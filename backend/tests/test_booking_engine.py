@@ -94,6 +94,50 @@ def test_child_interface_mode_blocks_independent_booking_creation(client):
     assert "Independent booking" in blocked.text
 
 
+def test_guardian_can_create_child_booking_and_direct_child_booking_remains_blocked(client):
+    child_headers, _child_profile = create_passenger(client, "phase13-child@example.com", "+14155550125")
+    guardian_headers, _guardian_profile = create_passenger(client, "phase13-guardian@example.com", "+14155550126")
+    child_patch = client.patch(
+        "/api/v1/users/me/passenger-profile",
+        json={"interface_mode": "child"},
+        headers=child_headers,
+    )
+    assert child_patch.status_code == 200
+    request = client.post(
+        "/api/v1/caregiver-relationships",
+        json={"caregiver_email": "phase13-guardian@example.com", "permission_level": "manage_bookings"},
+        headers=child_headers,
+    )
+    assert request.status_code == 201, request.text
+    relationship_id = request.json()["id"]
+    decision = client.post(
+        f"/api/v1/caregiver-relationships/{relationship_id}/decision",
+        json={"approve": True},
+        headers=guardian_headers,
+    )
+    assert decision.status_code == 200, decision.text
+    child_me = client.get("/api/v1/users/me", headers=child_headers)
+    assert child_me.status_code == 200
+    child_user_id = child_me.json()["id"]
+    guardian_booking = client.post(
+        f"/api/v1/guardian/child-profiles/{child_user_id}/bookings",
+        json=booking_payload(),
+        headers=guardian_headers,
+    )
+    assert guardian_booking.status_code == 201, guardian_booking.text
+    guardian_me = client.get("/api/v1/users/me", headers=guardian_headers)
+    assert guardian_booking.json()["created_by_user_id"] == guardian_me.json()["id"]
+    guardian_children = client.get("/api/v1/users/me/caregiver-children", headers=guardian_headers)
+    assert guardian_children.status_code == 200, guardian_children.text
+    assert any(item["child_user_id"] == child_user_id for item in guardian_children.json())
+    child_bookings = client.get(
+        f"/api/v1/guardian/child-profiles/{child_user_id}/bookings",
+        headers=guardian_headers,
+    )
+    assert child_bookings.status_code == 200
+    assert any(item["id"] == guardian_booking.json()["id"] for item in child_bookings.json())
+
+
 def test_recurring_daily_weekly_occurrences_are_idempotent_and_pauseable(client, db_session):
     headers, profile = create_passenger(client, "recurring@example.com", "+14155550123")
     start = date.today() + timedelta(days=1)

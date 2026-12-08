@@ -109,6 +109,16 @@ class VehicleCapabilityCode(StrEnum):
     EXTRA_LUGGAGE_SPACE = "extra_luggage_space"
 
 
+class QualificationType(StrEnum):
+    WHEELCHAIR_ASSISTANCE = "wheelchair_assistance"
+    TRANSFER_ASSISTANCE = "transfer_assistance"
+    VISUAL_ASSISTANCE = "visual_assistance"
+    HEARING_ASSISTANCE = "hearing_assistance"
+    ASSISTED_ENTRY = "assisted_entry"
+    SERVICE_ANIMAL = "service_animal"
+    SENIOR_FRIENDLY_ASSISTANCE = "senior_friendly_assistance"
+
+
 class BookingStatus(StrEnum):
     REQUESTED = "requested"
     CONFIRMED = "confirmed"

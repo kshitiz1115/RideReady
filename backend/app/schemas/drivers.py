@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.db.models.enums import (
     BackgroundCheckStatus,
+    QualificationType,
     VehicleCapabilityCode,
     VerificationDocumentType,
     VerificationStatus,
@@ -123,6 +124,44 @@ class DriverProfileRead(BaseModel):
     is_available: bool
     unavailable_until: datetime | None
     availability_schedules: list[AvailabilityScheduleRead] = []
+
+
+class DriverQualificationWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    qualification_type: QualificationType
+    description: str = Field(min_length=3, max_length=500)
+    expires_at: date | None = None
+    supporting_document_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_expiry(self):
+        if self.expires_at is not None and self.expires_at <= date.today():
+            raise ValueError("Qualification expiry must be in the future.")
+        return self
+
+
+class DriverQualificationRead(DriverQualificationWrite):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    status: VerificationStatus
+    verified_at: datetime | None
+    review_reason: str | None
+    reviewed_by_user_id: UUID | None
+    review_history: list[dict] = Field(default_factory=list)
+
+
+class DriverQualificationReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: VerificationStatus
+    reason: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_review(self):
+        if self.status not in {VerificationStatus.VERIFIED, VerificationStatus.REJECTED}:
+            raise ValueError("Qualification decisions must be verified or rejected.")
+        if self.status is VerificationStatus.REJECTED and not (self.reason or "").strip():
+            raise ValueError("Provide a reason when rejecting a qualification.")
+        return self
 
 
 class DriverDocumentRead(BaseModel):

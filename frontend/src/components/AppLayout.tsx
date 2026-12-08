@@ -12,6 +12,13 @@ export function AppLayout() {
   const mainNavigation = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    const mode = user?.passenger_profile?.interface_mode
+      ?? (localStorage.getItem('rideready-interface-mode') as 'standard' | 'senior' | 'child' | null)
+      ?? 'standard';
+    document.body.dataset.interfaceMode = mode;
+  }, [user]);
+
+  useEffect(() => {
     if (mobileMenuOpen) mainNavigation.current?.querySelector<HTMLElement>('a, button')?.focus();
   }, [mobileMenuOpen]);
 
@@ -64,11 +71,12 @@ export function AppLayout() {
         >
           <NavLink to="/" end>Home</NavLink>
           {user ? <NavLink to="/dashboard">Dashboard</NavLink> : <NavLink to="/choose-role">Sign in</NavLink>}
-          {user?.roles.includes('passenger') && <><NavLink to="/journeys">My journeys</NavLink><NavLink to="/passenger/assignments">Assignments</NavLink><NavLink to="/book">Book a ride</NavLink><NavLink to="/passenger/subscriptions">Subscriptions</NavLink></>}
+          {user?.roles.includes('passenger') && <><NavLink to="/journeys">My journeys</NavLink><NavLink to="/passenger/assignments">Assignments</NavLink><NavLink to="/passenger/accessibility">Accessibility</NavLink>{user.passenger_profile?.interface_mode !== 'child' && <NavLink to="/book">Book a ride</NavLink>}<NavLink to="/passenger/subscriptions">Subscriptions</NavLink></>}
+          {user?.roles.includes('caregiver') && <NavLink to="/guardian/children">My children</NavLink>}
           {user && (user.roles.includes('driver')
-            ? <><NavLink to="/driver/dashboard">Driver portal</NavLink><NavLink to="/driver/offers">Offers</NavLink><NavLink to="/driver/assignments">Assignments</NavLink><NavLink to="/driver/emergency-incidents">Ride safety</NavLink></>
+            ? <><NavLink to="/driver/dashboard">Driver portal</NavLink><NavLink to="/driver/offers">Offers</NavLink><NavLink to="/driver/assignments">Assignments</NavLink><NavLink to="/driver/qualifications">Qualifications</NavLink><NavLink to="/driver/emergency-incidents">Ride safety</NavLink></>
             : <NavLink to="/driver">Drive with us</NavLink>)}
-          {user?.roles.includes('admin') && <><NavLink to="/admin/matching">Matching</NavLink><NavLink to="/admin/assignments">Assignment history</NavLink><NavLink to="/admin/emergency/incidents">Emergency response</NavLink><NavLink to="/admin/drivers">Operations</NavLink><NavLink to="/admin/billing">Billing</NavLink></>}
+          {user?.roles.includes('admin') && <><NavLink to="/admin/matching">Matching</NavLink><NavLink to="/admin/assignments">Assignment history</NavLink><NavLink to="/admin/emergency/incidents">Emergency response</NavLink><NavLink to="/admin/drivers">Operations</NavLink><NavLink to="/admin/qualifications">Qualifications</NavLink><NavLink to="/admin/billing">Billing</NavLink></>}
           {user
             ? <button className="header-action nav-button" type="button" onClick={signOut}>Sign out</button>
             : <NavLink className="header-action" to="/choose-role">Get started <span aria-hidden="true">→</span></NavLink>}

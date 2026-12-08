@@ -51,6 +51,7 @@ class Booking(TimestampMixin, Base):
         Index("ix_bookings_passenger_scheduled", "passenger_profile_id", "scheduled_at"),
         Index("ix_bookings_driver_scheduled", "driver_profile_id", "scheduled_at"),
         Index("ix_bookings_status_scheduled", "status", "scheduled_at"),
+        Index("ix_bookings_created_by", "created_by_user_id"),
         Index("idx_bookings_pickup_location", "pickup_location", postgresql_using="gist"),
         Index("idx_bookings_dropoff_location", "dropoff_location", postgresql_using="gist"),
     )
@@ -58,6 +59,9 @@ class Booking(TimestampMixin, Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     passenger_profile_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("passenger_profiles.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     subscription_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("subscriptions.id", ondelete="RESTRICT")
@@ -123,6 +127,7 @@ class RecurringBooking(TimestampMixin, Base):
         CheckConstraint("fare_amount IS NULL OR fare_amount >= 0", name="nonnegative_fare"),
         CheckConstraint("fare_currency ~ '^[A-Z]{3}$'", name="valid_fare_currency"),
         Index("ix_recurring_bookings_passenger_status", "passenger_profile_id", "status"),
+        Index("ix_recurring_bookings_created_by", "created_by_user_id"),
         Index("idx_recurring_bookings_pickup_location", "pickup_location", postgresql_using="gist"),
         Index("idx_recurring_bookings_dropoff_location", "dropoff_location", postgresql_using="gist"),
     )
@@ -130,6 +135,9 @@ class RecurringBooking(TimestampMixin, Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     passenger_profile_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("passenger_profiles.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     subscription_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("subscriptions.id", ondelete="RESTRICT")

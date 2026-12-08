@@ -19,12 +19,14 @@ from sqlalchemy import (
     Uuid,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.db.models.common import TimestampMixin
 from app.db.models.enums import (
     BackgroundCheckStatus,
+    QualificationType,
     VerificationDocumentType,
     VerificationStatus,
     enum_type,
@@ -95,6 +97,10 @@ class DriverProfile(TimestampMixin, Base):
     assistance_capabilities: Mapped[list["DriverCapability"]] = relationship(
         back_populates="driver_profile", cascade="all, delete-orphan", passive_deletes=True
     )
+    qualifications: Mapped[list["DriverQualification"]] = relationship(
+        back_populates="driver_profile",
+        cascade="all, delete-orphan", passive_deletes=True, foreign_keys="DriverQualification.driver_profile_id"
+    )
 
 
 class DriverCapability(TimestampMixin, Base):
@@ -117,6 +123,52 @@ class DriverCapability(TimestampMixin, Base):
     driver_profile: Mapped[DriverProfile] = relationship(back_populates="assistance_capabilities")
     capability: Mapped["VehicleCapability"] = relationship()
     approved_by: Mapped["User"] = relationship()
+
+
+class DriverQualification(TimestampMixin, Base):
+    """Platform-reviewed driver qualification record."""
+
+    __tablename__ = "driver_qualifications"
+    __table_args__ = (
+        UniqueConstraint("driver_profile_id", "qualification_type", name="uq_driver_qualification_type"),
+        Index("ix_driver_qualifications_status", "status"),
+        Index("ix_driver_qualifications_expires", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    driver_profile_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("driver_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    qualification_type: Mapped[QualificationType] = mapped_column(
+        enum_type(QualificationType, "driver_qualification_type"), nullable=False
+    )
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[VerificationStatus] = mapped_column(
+        enum_type(VerificationStatus, "qualification_verification_status"),
+        nullable=False,
+        default=VerificationStatus.PENDING,
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[date | None] = mapped_column(Date)
+    review_reason: Mapped[str | None] = mapped_column(String(1000))
+    supporting_document_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("driver_verification_documents.id", ondelete="SET NULL"),
+    )
+    reviewed_by_user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    review_history: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+
+    driver_profile: Mapped[DriverProfile] = relationship(
+        back_populates="qualifications", foreign_keys=[driver_profile_id]
+    )
+    supporting_document: Mapped["DriverVerificationDocument | None"] = relationship(
+        foreign_keys=[supporting_document_id]
+    )
+    reviewed_by: Mapped["User | None"] = relationship(foreign_keys=[reviewed_by_user_id])
 
 
 class DriverVerificationDocument(TimestampMixin, Base):
