@@ -30,11 +30,12 @@ export function StatusBadge({ status }: { status: string }) {
   return <span className={`booking-status status-${status.replaceAll('_', '-')}`}>{status.replaceAll('_', ' ')}</span>;
 }
 
-export function BookingCard({ booking }: { booking: Booking }) {
+export function BookingCard({ booking, tracking }: { booking: Booking; tracking?: ReactNode }) {
   return <article className="journey-card">
     <div className="journey-card-top"><div><p className="card-kicker">BOOKING · {booking.id.slice(0, 8).toUpperCase()}</p><h3>{booking.pickup_label} <span aria-hidden="true">→</span> {booking.dropoff_label}</h3></div><StatusBadge status={booking.status} /></div>
     <div className="journey-card-facts"><span>{formatDateTime(booking.scheduled_at)}</span><span>{booking.passenger_count} passenger{booking.passenger_count === 1 ? '' : 's'}</span></div>
     {booking.accessibility_requirements.length > 0 && <p className="journey-accessibility">Accessibility preferences provided</p>}
+    {tracking && <div className="journey-tracking">{tracking}</div>}
     <Link className="text-link" to={`/journeys/${booking.id}`}>View booking details <span aria-hidden="true">→</span></Link>
   </article>;
 }

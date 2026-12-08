@@ -14,6 +14,37 @@
   margin-top: 12px;
 }
 
+.booking-coordinate-help {
+  margin: 12px 0 0;
+  padding: 11px 12px;
+  border-left: 3px solid #86a866;
+  border-radius: 0 6px 6px 0;
+  background: #f3f6ef;
+  color: #53665a;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.journey-tracking {
+  margin: 12px 0 8px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #f8faf6;
+}
+
+.journey-tracking-content { display: grid; gap: 8px; }
+.journey-tracking-content > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.journey-tracking-content .card-kicker { margin: 0; }
+.journey-tracking-content > p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.journey-tracking-content .journey-tracking-driver { color: var(--ink); }
+.journey-tracking-content .text-link { width: fit-content; }
+.journey-tracking-pending { margin: 0; color: var(--muted); font-size: 11px; }
+
+@media(max-width:620px) {
+  .booking-coordinate-help { font-size: 12px; }
+}
+
 .journey-tabs button {
   font-family: inherit;
   font-size: 12px;

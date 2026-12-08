@@ -107,7 +107,10 @@ describe('driver portal', () => {
     mockDriverData({ 'drivers/me/assignment-offers': [offer] });
     driverRoutes('/driver/offers');
     expect(await screen.findByRole('heading', { name: /Booking booking-1/i })).toBeInTheDocument();
-    expect(screen.getByText(/accessibility requirements are not included/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Passenger and journey details' })).toBeInTheDocument();
+    expect(screen.getAllByText('Not provided by this offer')).toHaveLength(4);
+    expect(screen.getByText(/Confirm the journey and any assistance needs with operations before accepting/i)).toBeInTheDocument();
+    expect(screen.getByText(/Scheduled start · your local time/i)).toBeInTheDocument();
     expect(screen.getByText(/Expires in/i)).toBeInTheDocument();
   });
 
@@ -122,7 +125,27 @@ describe('driver portal', () => {
     driverRoutes('/driver/offers');
     await userEvent.click(await screen.findByRole('button', { name: 'Accept offer' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Offer accepted');
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('accessibility requirements are not provided'));
     expect(mocks.apiRequest).toHaveBeenCalledWith('drivers/me/assignments/offer-1/accept', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('prevents a second offer response while acceptance is pending', async () => {
+    mockDriverData({ 'drivers/me/assignment-offers': [offer] });
+    let finish!: (value: unknown) => void;
+    mocks.apiRequest.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === 'drivers/me/assignments/offer-1/accept' && init?.method === 'POST') return new Promise((resolve) => { finish = resolve; });
+      if (path === 'drivers/me/vehicles') return Promise.resolve([vehicle]);
+      if (path === 'drivers/me/assignment-offers') return Promise.resolve([offer]);
+      return Promise.resolve([]);
+    });
+    const user = userEvent.setup();
+    driverRoutes('/driver/offers');
+    await user.click(await screen.findByRole('button', { name: 'Accept offer' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submitting…' })).toBeDisabled());
+    const acceptCalls = () => mocks.apiRequest.mock.calls.filter(([path, init]) => path === 'drivers/me/assignments/offer-1/accept' && (init as RequestInit)?.method === 'POST');
+    expect(acceptCalls()).toHaveLength(1);
+    finish(assignment);
+    expect(await screen.findByRole('status')).toHaveTextContent('Offer accepted');
   });
 
   it('rejects with a reason and prevents duplicate submissions while the request is pending', async () => {

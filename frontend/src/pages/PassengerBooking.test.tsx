@@ -69,9 +69,27 @@ describe('passenger booking experience', () => {
   });
 
   it('lists upcoming journey results from the booking API', async () => {
-    mocks.apiRequest.mockImplementation(async (path: string) => path === 'bookings/upcoming' ? [booking] : []);
+    mocks.apiRequest.mockImplementation(async (path: string) => {
+      if (path === 'bookings/upcoming') return [booking];
+      if (path === 'passengers/me/assignments?limit=100') return [{
+        status: 'accepted', scheduled_at: booking.scheduled_at, booking_id: booking.id, ride_occurrence_id: null,
+        timezone_name: 'UTC', ride_status: 'confirmed', tracking_status: 'assigned', message: 'Your driver has accepted this ride.',
+        current_assignment: {
+          id: 'assignment-1', booking_id: booking.id, ride_occurrence_id: null, status: 'accepted',
+          scheduled_at: booking.scheduled_at, ends_at: '2027-01-15T19:00:00Z', timezone_name: 'UTC',
+          pickup_label: booking.pickup_label, pickup: booking.pickup, dropoff_label: booking.dropoff_label, dropoff: booking.dropoff,
+          passenger_count: booking.passenger_count, driver: { driver_profile_id: 'driver-1', display_name: 'Alex Driver', years_experience: 5 },
+          vehicle: null, offer_expires_at: null, created_at: booking.scheduled_at, updated_at: booking.scheduled_at, status_history: [],
+        },
+        history: [],
+      }];
+      return [];
+    });
     renderPage(<JourneysPage />, '/journeys');
     expect(await screen.findByRole('heading', { name: /Home.*Clinic/ })).toBeInTheDocument();
+    expect(await screen.findByText('Your driver has accepted this ride.')).toBeInTheDocument();
+    expect(screen.getByText('Driver:')).toHaveTextContent('Alex Driver');
+    expect(screen.getByRole('link', { name: /Assignment details and history/ })).toHaveAttribute('href', `/passenger/assignments/booking/${booking.id}`);
   });
 
   it('shows a loading state while passenger journey queries are pending', () => {
@@ -82,9 +100,11 @@ describe('passenger booking experience', () => {
 
   it('validates a one-time booking before posting', async () => {
     renderPage(<BookingFormPage />);
+    expect(screen.getAllByText(/Copy them from a trusted maps app/i)).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: /request this ride/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Please correct the highlighted fields');
     expect(mocks.apiRequest).not.toHaveBeenCalled();
+    expect(screen.getAllByPlaceholderText('37.7749')[0]).toHaveAttribute('aria-describedby', expect.stringContaining('pickup-latitude-error'));
   });
 
   it('submits a one-time booking and shows the real booking reference', async () => {
@@ -241,8 +261,8 @@ describe('passenger booking experience', () => {
   });
 
   it('cancels a recurring schedule and refreshes its status while preserving occurrence history', async () => {
-    let status = 'active';
-    const occurrence = { id: 'occ-1', scheduled_at: '2027-01-12T09:00:00Z', status: 'scheduled', cancelled_at: null, cancellation_reason: null };
+    let status: string = 'active';
+    const occurrence: { id: string; scheduled_at: string; status: string; cancelled_at: string | null; cancellation_reason: string | null } = { id: 'occ-1', scheduled_at: '2027-01-12T09:00:00Z', status: 'scheduled', cancelled_at: null, cancellation_reason: null };
     let occurrences = [occurrence];
     mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path === 'recurring-bookings') return [{ ...recurring, status }];

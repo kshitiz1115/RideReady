@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import { ApiRequestError } from '../../lib/api';
@@ -107,6 +107,7 @@ export function DriverOffersPage() {
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [now, setNow] = useState(Date.now());
+  const responseLock = useRef(false);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
   if (offers.isLoading || vehicles.isLoading) return <main className="section-wrap driver-portal"><Loading label="Ride offers" /></main>;
   if (offers.isError || vehicles.isError) return <main className="section-wrap driver-portal"><QueryError error={offers.error ?? vehicles.error} retry={() => { void offers.refetch(); void vehicles.refetch(); }} /></main>;
@@ -114,21 +115,38 @@ export function DriverOffersPage() {
   const vehicleData = vehicles.data ?? [];
   const activeOffers = offerData.filter((item) => !item.offer_expires_at || new Date(item.offer_expires_at).getTime() > now);
   const expiredOnPage = offerData.length - activeOffers.length;
+  async function respondToOffer(item: DriverAssignment, action: 'accept' | 'reject', rejectionReason?: string) {
+    if (responseLock.current) return;
+    responseLock.current = true;
+    setMessage('');
+    try {
+      await response.mutateAsync({ id: item.id, action, ...(rejectionReason ? { reason: rejectionReason } : {}) });
+      setSelected(null);
+      setMessage(action === 'accept' ? 'Offer accepted. It is now listed under your upcoming assignments.' : 'Offer rejected.');
+    } catch (error) {
+      setMessage(errorText(error));
+    } finally {
+      responseLock.current = false;
+    }
+  }
   return <main className="section-wrap driver-portal driver-workspace">
     <header className="driver-page-heading"><p className="eyebrow">DRIVER PORTAL / OFFERS</p><h1>Ride offers</h1><p>Review the assignment window and respond before the offer expires.</p></header>
-    {message && <p className="driver-success" role="status">{message}</p>}
+    {message && <p className={response.isError ? 'driver-feedback' : 'driver-success'} role={response.isError ? 'alert' : 'status'}>{message}</p>}
     {expiredOnPage > 0 && <p className="driver-feedback" role="status">{expiredOnPage} offer{expiredOnPage === 1 ? '' : 's'} expired while this page was open. Refresh to update the list.</p>}
     {!activeOffers.length ? <section className="driver-panel driver-empty"><h2>No active offers</h2><p>Offers assigned to your account will appear here. Expired offers are no longer returned by the current API.</p><button type="button" className="button button-secondary" onClick={() => void offers.refetch()}>Refresh offers</button></section> : <div className="driver-cards">{activeOffers.map((item) => {
       const remaining = item.offer_expires_at ? Math.max(0, new Date(item.offer_expires_at).getTime() - now) : null;
       const expiry = remaining === null ? 'No expiry supplied' : remaining === 0 ? 'Expired' : `Expires in ${Math.max(1, Math.ceil(remaining / 60_000))} min`;
       return <article key={item.id} className="driver-portal-card driver-offer-card"><div className="driver-card-heading"><div><p className="card-kicker">OFFER · {item.id.slice(0, 8)}</p><h2><AssignmentReference item={item} /></h2></div><span className={`driver-status ${remaining === 0 ? 'status-expired' : 'status-offered'}`}>{remaining === 0 ? 'expired' : 'offered'}</span></div>
-        <dl className="driver-card-facts"><div><dt>Scheduled</dt><dd><time dateTime={item.starts_at}>{new Date(item.starts_at).toLocaleString()}</time></dd></div><div><dt>Ends</dt><dd><time dateTime={item.ends_at}>{new Date(item.ends_at).toLocaleString()}</time></dd></div><div><dt>Response deadline</dt><dd>{item.offer_expires_at ? <time dateTime={item.offer_expires_at}>{new Date(item.offer_expires_at).toLocaleString()} · {expiry}</time> : expiry}</dd></div><div><dt>Vehicle</dt><dd><VehicleLabel vehicleId={item.vehicle_id} vehicles={vehicleData} /></dd></div></dl>
-        <div className="driver-assistance-note"><strong>Journey details</strong><p>Pickup/drop-off, passenger count and accessibility requirements are not included in the current offer response. Contact operations for the journey details before accepting if needed.</p></div>
-        <div className="driver-action-row"><button type="button" className="button button-primary" disabled={response.isPending || remaining === 0} onClick={() => { if (window.confirm('Accept this ride offer?')) { setMessage(''); response.mutate({ id: item.id, action: 'accept' }, { onSuccess: () => setMessage('Offer accepted. It is now listed under your upcoming assignments.'), onError: (error) => setMessage(errorText(error)) }); } }}>{response.isPending ? 'Submitting…' : 'Accept offer'}</button><button type="button" className="button button-secondary" disabled={response.isPending || remaining === 0} onClick={() => { setSelected(item); setReason(''); }}>Reject offer</button><Link className="text-link" to={`/driver/assignments/${item.id}`}>Details</Link></div>
+        <dl className="driver-card-facts"><div><dt>Scheduled start · your local time</dt><dd><time dateTime={item.starts_at}>{new Date(item.starts_at).toLocaleString()}</time></dd></div><div><dt>Scheduled end · your local time</dt><dd><time dateTime={item.ends_at}>{new Date(item.ends_at).toLocaleString()}</time></dd></div><div><dt>Response deadline</dt><dd>{item.offer_expires_at ? <><time dateTime={item.offer_expires_at}>{new Date(item.offer_expires_at).toLocaleString()}</time><small>{expiry} · your local time</small></> : expiry}</dd></div><div><dt>Vehicle</dt><dd><VehicleLabel vehicleId={item.vehicle_id} vehicles={vehicleData} /></dd></div></dl>
+        <section className="driver-offer-details" aria-labelledby={`offer-details-${item.id}`}>
+          <h3 id={`offer-details-${item.id}`}>Passenger and journey details</h3>
+          <dl><div><dt>Pickup</dt><dd>Not provided by this offer</dd></div><div><dt>Drop-off</dt><dd>Not provided by this offer</dd></div><div><dt>Passenger count</dt><dd>Not provided by this offer</dd></div><div><dt>Accessibility requirements</dt><dd>Not provided by this offer</dd></div></dl>
+          <p>These details are not included in the offer response. Confirm the journey and any assistance needs with operations before accepting; the app does not infer them.</p>
+        </section>
+        <div className="driver-action-row"><button type="button" className="button button-primary" aria-describedby={`offer-details-${item.id}`} disabled={response.isPending || responseLock.current || remaining === 0} onClick={() => { if (window.confirm('Accept this ride offer? The pickup, drop-off, passenger count and accessibility requirements are not provided here. Confirm these details with operations before accepting.')) void respondToOffer(item, 'accept'); }}>{response.isPending ? 'Submitting…' : 'Accept offer'}</button><button type="button" className="button button-secondary" disabled={response.isPending || responseLock.current || remaining === 0} onClick={() => { setSelected(item); setReason(''); }}>Reject offer</button><Link className="text-link" to={`/driver/assignments/${item.id}`}>Offer details</Link></div>
       </article>;
     })}</div>}
-    {response.isError && <p role="alert" className="driver-feedback">{errorText(response.error)}</p>}
-    {selected && <div className="driver-dialog-backdrop" role="presentation"><section className="driver-dialog" role="dialog" aria-modal="true" aria-labelledby="reject-offer-title"><h2 id="reject-offer-title">Reject this offer?</h2><p>Provide a short reason for operations. This response cannot be undone from the driver portal.</p><label htmlFor="rejection-reason">Reason</label><textarea id="rejection-reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /><div className="driver-action-row"><button className="button button-secondary" type="button" disabled={response.isPending} onClick={() => setSelected(null)}>Keep offer</button><button className="button button-primary" type="button" disabled={response.isPending || !reason.trim()} onClick={() => { setMessage(''); response.mutate({ id: selected.id, action: 'reject', reason: reason.trim() }, { onSuccess: () => { setMessage('Offer rejected.'); setSelected(null); }, onError: (error) => setMessage(errorText(error)) }); }}>{response.isPending ? 'Submitting…' : 'Confirm rejection'}</button></div></section></div>}
+    {selected && <div className="driver-dialog-backdrop" role="presentation"><section className="driver-dialog" role="dialog" aria-modal="true" aria-labelledby="reject-offer-title"><h2 id="reject-offer-title">Reject this offer?</h2><p>Provide a short reason for operations. This response cannot be undone from the driver portal.</p><label htmlFor="rejection-reason">Reason</label><textarea id="rejection-reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} /><div className="driver-action-row"><button className="button button-secondary" type="button" disabled={response.isPending} onClick={() => setSelected(null)}>Keep offer</button><button className="button button-primary" type="button" disabled={response.isPending || responseLock.current || !reason.trim()} onClick={() => void respondToOffer(selected, 'reject', reason.trim())}>{response.isPending ? 'Submitting…' : 'Confirm rejection'}</button></div></section></div>}
   </main>;
 }
 

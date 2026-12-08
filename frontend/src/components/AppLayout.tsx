@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { NotificationBell } from '../features/notifications/NotificationBell';
 
@@ -7,9 +7,17 @@ export function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [logoutError, setLogoutError] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const mainNavigation = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (mobileMenuOpen) mainNavigation.current?.querySelector<HTMLElement>('a, button')?.focus();
+  }, [mobileMenuOpen]);
 
   async function signOut() {
     setLogoutError('');
+    setMobileMenuOpen(false);
     try {
       await logout();
       navigate('/', { replace: true });
@@ -26,7 +34,34 @@ export function AppLayout() {
           <span className="brand-mark" aria-hidden="true">M</span>
           <span>Mobility<span className="brand-light">Mate</span></span>
         </NavLink>
-        <nav aria-label="Main navigation" className="main-nav">
+        <button
+          ref={mobileMenuButton}
+          className="mobile-nav-toggle"
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="primary-navigation"
+          aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          onClick={() => setMobileMenuOpen((open) => !open)}
+        >
+          <span aria-hidden="true">{mobileMenuOpen ? '×' : '☰'}</span>
+        </button>
+        <div className="header-notifications"><NotificationBell /></div>
+        <nav
+          ref={mainNavigation}
+          id="primary-navigation"
+          aria-label="Main navigation"
+          className={`main-nav${mobileMenuOpen ? ' is-open' : ''}`}
+          onClick={(event) => {
+            if (mobileMenuOpen && event.target instanceof HTMLElement && event.target.closest('a')) mobileMenuButton.current?.focus();
+            setMobileMenuOpen(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && mobileMenuOpen) {
+              setMobileMenuOpen(false);
+              mobileMenuButton.current?.focus();
+            }
+          }}
+        >
           <NavLink to="/" end>Home</NavLink>
           {user ? <NavLink to="/dashboard">Dashboard</NavLink> : <NavLink to="/login">Sign in</NavLink>}
           {user?.roles.includes('passenger') && <><NavLink to="/journeys">My journeys</NavLink><NavLink to="/passenger/assignments">Assignments</NavLink><NavLink to="/book">Book a ride</NavLink><NavLink to="/passenger/subscriptions">Subscriptions</NavLink></>}
@@ -34,11 +69,10 @@ export function AppLayout() {
             ? <><NavLink to="/driver/dashboard">Driver portal</NavLink><NavLink to="/driver/offers">Offers</NavLink><NavLink to="/driver/assignments">Assignments</NavLink><NavLink to="/driver/emergency-incidents">Ride safety</NavLink></>
             : <NavLink to="/driver">Drive with us</NavLink>)}
           {user?.roles.includes('admin') && <><NavLink to="/admin/matching">Matching</NavLink><NavLink to="/admin/assignments">Assignment history</NavLink><NavLink to="/admin/emergency/incidents">Emergency response</NavLink><NavLink to="/admin/drivers">Operations</NavLink><NavLink to="/admin/billing">Billing</NavLink></>}
+          {user
+            ? <button className="header-action nav-button" type="button" onClick={signOut}>Sign out</button>
+            : <NavLink className="header-action" to="/register">Get started <span aria-hidden="true">→</span></NavLink>}
         </nav>
-        <NotificationBell />
-        {user
-          ? <button className="header-action nav-button" type="button" onClick={signOut}>Sign out</button>
-          : <NavLink className="header-action" to="/register">Get started <span aria-hidden="true">→</span></NavLink>}
       </header>
       {logoutError && <p className="logout-error" role="alert">{logoutError}</p>}
       <main id="main-content"><Outlet /></main>

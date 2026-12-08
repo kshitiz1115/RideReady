@@ -18,7 +18,7 @@
 .admin-billing-metric > small { color: #829089; line-height: 1.35; }
 .admin-billing-overview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .admin-billing-panel { min-width: 0; margin: 1rem 0; padding: 1.25rem; border: 1px solid #e1e8df; border-radius: 15px; background: white; }
-.admin-billing-panel > h2, .admin-billing-panel-heading h2 { margin: 0; color: #1d4338; font-size: 1.2rem; }
+.admin-billing-panel > h2, .admin-billing-panel-heading h2 { margin: 0; color: #1d4338; font-family: Georgia, serif; font-size: 1.2rem; font-weight: 400; }
 .admin-billing-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .admin-billing-panel-heading a, .admin-billing-back { color: #246651; font-weight: 700; text-decoration: none; }
 .admin-billing-renewal-list, .admin-billing-event-list { display: grid; gap: .15rem; padding: 0; margin: .8rem 0 0; list-style: none; }
@@ -54,7 +54,7 @@
 .admin-billing-table a { color: #21634d; font-weight: 650; }
 .admin-billing-row-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
 .admin-billing-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; margin: .5rem 0 1.1rem; }
-.admin-billing-filters label, .admin-billing-form > label, .admin-billing-form-row > label { display: grid; gap: .4rem; color: #425b50; font-size: .86rem; font-weight: 700; }
+.admin-billing-filters label, .admin-billing-form > label, .admin-billing-form-row > label { display: grid; gap: .4rem; color: #425b50; font-size: 12px; font-weight: 700; }
 .admin-billing-filters label:first-child { flex: 1 1 17rem; }
 .admin-billing-filters input, .admin-billing-filters select, .admin-billing-form input, .admin-billing-form select, .admin-billing-form textarea { width: 100%; min-height: 42px; padding: .65rem .75rem; border: 1px solid #cfdcd1; border-radius: 8px; background: #fff; color: #173f34; font: inherit; }
 .admin-billing-form textarea { min-height: 82px; resize: vertical; }
@@ -103,4 +103,30 @@
 
 @media (prefers-reduced-motion: reduce) {
   .admin-billing-loading span { animation: none; }
+}
+
+.admin-billing-page { color: var(--ink); }
+.admin-billing-title > p, .admin-billing-detail-heading p, .admin-billing-panel-heading p { color: var(--green); }
+.admin-billing-title h1, .admin-billing-panel > h2, .admin-billing-panel-heading h2, .admin-billing-detail-heading h2 { color: var(--ink); }
+.admin-billing-nav { border-color: var(--line); border-radius: 8px; background: #fff; }
+.admin-billing-nav a { border-radius: 6px; color: var(--ink); font-size: 13px; }
+.admin-billing-nav a.active { background: var(--green); }
+.admin-billing-demo { border-radius: 8px; }
+.admin-billing-metric, .admin-billing-panel { border-color: var(--line); border-radius: 9px; box-shadow: none; }
+.admin-billing-panel { padding: 1.15rem; }
+.admin-billing-metric > span { font-size: 13px; }
+.admin-billing-renewal-list span, .admin-billing-event-list span, .admin-billing-renewal-list time, .admin-billing-event-list time { font-size: 12px; }
+.admin-billing-feedback, .admin-billing-error, .admin-billing-inline-error, .admin-billing-fact, .admin-billing-line-items li, .admin-billing-renewal-callout { border-radius: 7px; }
+.admin-billing-table-wrap { border-color: var(--line); border-radius: 8px; }
+.admin-billing-table { font-size: 12px; }
+.admin-billing-table thead th { background: #f3f6ef; }
+.admin-billing-filters input, .admin-billing-filters select, .admin-billing-form input, .admin-billing-form select, .admin-billing-form textarea { border-color: var(--line); border-radius: 5px; }
+.admin-billing-detail-heading { border-color: var(--line); }
+.admin-billing-fact { background: #f7f8f5; }
+.admin-billing-dialog { border-radius: 10px; background: #fff; }
+.admin-billing-dialog h2 { color: var(--ink); }
+.admin-billing-back, .admin-billing-panel-heading a, .admin-billing-table a { color: var(--green); }
+
+@media(max-width:480px) {
+  .admin-billing-panel { padding: 1rem; }
 }

@@ -21,14 +21,17 @@ function localDateTimeMin(): string {
 }
 
 export function LocationFields({ prefix, title, errors = {} }: { prefix: 'pickup' | 'dropoff'; title: string; errors?: Record<string, string> }) {
+  const latitudeErrorId = `${prefix}-latitude-error`;
+  const longitudeErrorId = `${prefix}-longitude-error`;
+  const helpId = `${prefix}-coordinates-help`;
   return <fieldset className="booking-fieldset">
     <legend>{title}</legend>
     <label className="booking-field">Location name<input name={`${prefix}_label`} required maxLength={240} aria-invalid={Boolean(errors[`${prefix}_label`])} placeholder={prefix === 'pickup' ? 'e.g. Home, 24 Oak Street' : 'e.g. City Medical Centre'} />{errors[`${prefix}_label`] && <span className="field-error">{errors[`${prefix}_label`]}</span>}</label>
     <div className="booking-coordinate-grid">
-      <label className="booking-field">Latitude<input name={`${prefix}_latitude`} type="number" required min={-90} max={90} step="any" inputMode="decimal" aria-invalid={Boolean(errors[`${prefix}_latitude`])} placeholder="37.7749" />{errors[`${prefix}_latitude`] && <span className="field-error">{errors[`${prefix}_latitude`]}</span>}</label>
-      <label className="booking-field">Longitude<input name={`${prefix}_longitude`} type="number" required min={-180} max={180} step="any" inputMode="decimal" aria-invalid={Boolean(errors[`${prefix}_longitude`])} placeholder="-122.4194" />{errors[`${prefix}_longitude`] && <span className="field-error">{errors[`${prefix}_longitude`]}</span>}</label>
+      <label className="booking-field">Latitude<input name={`${prefix}_latitude`} type="number" required min={-90} max={90} step="any" inputMode="decimal" aria-invalid={Boolean(errors[`${prefix}_latitude`])} aria-describedby={`${helpId}${errors[`${prefix}_latitude`] ? ` ${latitudeErrorId}` : ''}`} placeholder="37.7749" />{errors[`${prefix}_latitude`] && <span className="field-error" id={latitudeErrorId}>{errors[`${prefix}_latitude`]}</span>}</label>
+      <label className="booking-field">Longitude<input name={`${prefix}_longitude`} type="number" required min={-180} max={180} step="any" inputMode="decimal" aria-invalid={Boolean(errors[`${prefix}_longitude`])} aria-describedby={`${helpId}${errors[`${prefix}_longitude`] ? ` ${longitudeErrorId}` : ''}`} placeholder="-122.4194" />{errors[`${prefix}_longitude`] && <span className="field-error" id={longitudeErrorId}>{errors[`${prefix}_longitude`]}</span>}</label>
     </div>
-    <p className="booking-field-help">Enter coordinates for this location. Map search is not available yet.</p>
+    <p className="booking-coordinate-help" id={helpId}>Coordinates identify the exact pickup point. Copy them from a trusted maps app by selecting the pin; enter latitude (north/south) first, then longitude (east/west). For example, 37.7749, -122.4194 is written latitude, longitude. In-app map search is not available.</p>
   </fieldset>;
 }
 
