@@ -7,11 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_roles
 from app.db.dependencies import get_db
-from app.db.models import Booking, RecurringBooking, RideOccurrence, User
+from app.db.models import Booking, PassengerProfile, RecurringBooking, RideOccurrence, User
 from app.db.models.enums import (
     BookingStatus,
     RecurringBookingStatus,
     RideOccurrenceStatus,
+    InterfaceMode,
     UserRole,
 )
 from app.schemas.bookings import (
@@ -38,6 +39,16 @@ from app.services.notifications import enqueue_notification
 router = APIRouter(tags=["bookings"])
 passenger_user = require_roles(UserRole.PASSENGER)
 admin_user = require_roles(UserRole.ADMIN)
+
+
+def require_child_booking_authorization(db: Session, passenger: PassengerProfile, user: User) -> None:
+    if passenger.interface_mode is not InterfaceMode.CHILD:
+        return
+    if passenger.user_id == user.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Independent booking actions are restricted while child mode is active.",
+        )
 
 
 def owned_booking(db: Session, booking_id: UUID, user: User) -> Booking:
@@ -69,7 +80,9 @@ def owned_recurring(db: Session, recurring_id: UUID, user: User) -> RecurringBoo
 def create_one(
     data: BookingWrite, user: User = Depends(passenger_user), db: Session = Depends(get_db)
 ):
-    return create_booking(db, passenger_for_user(db, user), data)
+    passenger = passenger_for_user(db, user)
+    require_child_booking_authorization(db, passenger, user)
+    return create_booking(db, passenger, data)
 
 
 @router.get("/bookings", response_model=list[BookingRead])
@@ -132,6 +145,8 @@ def cancel_one(
     db: Session = Depends(get_db),
 ):
     booking = owned_booking(db, booking_id, user)
+    passenger = passenger_for_user(db, user)
+    require_child_booking_authorization(db, passenger, user)
     cancel_booking(db, booking, data.reason)
     db.refresh(booking)
     return booking_read(db, booking)
@@ -158,7 +173,9 @@ def admin_cancel(
 def create_recurring_booking(
     data: RecurringBookingWrite, user: User = Depends(passenger_user), db: Session = Depends(get_db)
 ):
-    item = create_recurring(db, passenger_for_user(db, user), data)
+    passenger = passenger_for_user(db, user)
+    require_child_booking_authorization(db, passenger, user)
+    item = create_recurring(db, passenger, data)
     db.add(item)
     db.flush()
     enqueue_notification(db, user_id=user.id, category="booking", event_type="recurring_booking.created",
@@ -189,6 +206,7 @@ def edit_recurring(
     db: Session = Depends(get_db),
 ):
     item = owned_recurring(db, recurring_id, user)
+    require_child_booking_authorization(db, passenger_for_user(db, user), user)
     if item.status in {RecurringBookingStatus.CANCELLED, RecurringBookingStatus.COMPLETED}:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Completed or cancelled schedules cannot be edited."
@@ -199,6 +217,7 @@ def edit_recurring(
 @router.post("/recurring-bookings/{recurring_id}/pause", response_model=RecurringBookingRead)
 def pause(recurring_id: UUID, user: User = Depends(passenger_user), db: Session = Depends(get_db)):
     item = owned_recurring(db, recurring_id, user)
+    require_child_booking_authorization(db, passenger_for_user(db, user), user)
     if item.status is not RecurringBookingStatus.ACTIVE:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Only active recurring bookings can be paused."
@@ -224,6 +243,7 @@ def pause(recurring_id: UUID, user: User = Depends(passenger_user), db: Session 
 @router.post("/recurring-bookings/{recurring_id}/resume", response_model=RecurringBookingRead)
 def resume(recurring_id: UUID, user: User = Depends(passenger_user), db: Session = Depends(get_db)):
     item = owned_recurring(db, recurring_id, user)
+    require_child_booking_authorization(db, passenger_for_user(db, user), user)
     if item.status is not RecurringBookingStatus.PAUSED:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Only paused recurring bookings can be resumed."
@@ -254,6 +274,7 @@ def cancel_recurring(
     db: Session = Depends(get_db),
 ):
     item = owned_recurring(db, recurring_id, user)
+    require_child_booking_authorization(db, passenger_for_user(db, user), user)
     if item.status is RecurringBookingStatus.CANCELLED:
         raise HTTPException(status.HTTP_409_CONFLICT, "Recurring booking is already cancelled.")
     item.status = RecurringBookingStatus.CANCELLED

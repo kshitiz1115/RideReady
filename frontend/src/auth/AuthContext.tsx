@@ -6,7 +6,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   loading: boolean;
-  login(email: string, password: string): Promise<void>;
+  login(email: string, password: string, expectedRole?: 'passenger' | 'driver' | 'admin'): Promise<void>;
   register(values: { full_name: string; email: string; phone_number: string; password: string }): Promise<void>;
   logout(): Promise<void>;
   hasRole(...roles: AuthUser['roles']): boolean;
@@ -41,8 +41,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => { mounted = false; };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const tokens = await authService.login(email, password);
+  const login = useCallback(async (email: string, password: string, expectedRole?: 'passenger' | 'driver' | 'admin') => {
+    const tokens = await authService.login(email, password, expectedRole);
     await establish(tokens.access_token);
   }, [establish]);
 

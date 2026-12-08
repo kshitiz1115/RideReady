@@ -11,6 +11,7 @@ export interface AuthUser {
     id: string;
     assistance_preference: string;
     assistance_instructions: string | null;
+    interface_mode?: 'standard' | 'senior' | 'child';
     accessibility_requirements: Array<{ need: string; notes: string | null }>;
   } | null;
 }

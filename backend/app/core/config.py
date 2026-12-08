@@ -10,7 +10,7 @@ from sqlalchemy import URL
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file="../.env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "MobilityMate API"
+    app_name: str = "RideReady API"
     environment: str = "development"
     api_v1_prefix: str = "/api/v1"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     matching_offer_expiry_minutes: int = 5
     matching_generation_interval_seconds: int = 60
     matching_distance_weight: float = 1.0
+    matching_experience_weight: float = 0.15
+    matching_qualification_weight: float = 0.25
     matching_location_max_age_minutes: int = 120
     billing_payment_provider: Literal["simulated"] = "simulated"
     billing_simulated_outcome: Literal["succeeded", "failed", "pending"] = "succeeded"
@@ -84,6 +86,8 @@ class Settings(BaseSettings):
             raise ValueError("Driver location freshness must be positive.")
         if not 0 < self.matching_distance_weight <= 1:
             raise ValueError("The distance ranking weight must be between zero and one.")
+        if self.matching_experience_weight < 0 or self.matching_qualification_weight < 0:
+            raise ValueError("Matching ranking weights cannot be negative.")
         if self.billing_grace_period_days < 0 or self.billing_renewal_interval_seconds < 60:
             raise ValueError("Billing grace and renewal scheduling settings are out of range.")
         if any(delay < 1 for delay in self.billing_retry_delays_days):

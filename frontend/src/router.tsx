@@ -4,6 +4,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { RoleEntryPage } from './pages/RoleEntryPage';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { DriverPortalPage } from './pages/DriverPortalPage';
 import { AdminDriversPage } from './pages/AdminDriversPage';
@@ -26,6 +27,11 @@ export const router = createBrowserRouter([
       { path: '/', element: <LandingPage /> },
       { path: '/login', element: <LoginPage /> },
       { path: '/register', element: <RegisterPage /> },
+      { path: '/choose-role', element: <RoleEntryPage /> },
+      { path: '/passenger/login', element: <LoginPage expectedRole="passenger" /> },
+      { path: '/passenger/register', element: <RegisterPage role="passenger" /> },
+      { path: '/driver/login', element: <LoginPage expectedRole="driver" /> },
+      { path: '/driver/register', element: <RegisterPage role="driver" /> },
       { element: <ProtectedRoute roles={['passenger', 'driver', 'caregiver', 'admin']} />, children: [
         { path: '/dashboard', element: <DashboardPage /> },
       ] },

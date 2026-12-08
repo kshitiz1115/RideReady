@@ -11,7 +11,7 @@ export function NotificationCenterPage() {
   const mark = useMarkNotificationRead();
   const markAll = useMarkAllNotificationsRead();
   return <div className="notification-page">
-    <div className="notification-page-heading"><div><p className="eyebrow">YOUR UPDATES</p><h1>Notifications</h1><p>Important updates about your MobilityMate account and journeys.</p><Link to="/notifications/preferences">Notification preferences</Link></div><button className="notification-secondary" type="button" disabled={markAll.isPending || !query.data?.items.some((item) => !item.read_at)} onClick={() => markAll.mutate()}>Mark all as read</button></div>
+    <div className="notification-page-heading"><div><p className="eyebrow">YOUR UPDATES</p><h1>Notifications</h1><p>Important updates about your RideReady account and journeys.</p><Link to="/notifications/preferences">Notification preferences</Link></div><button className="notification-secondary" type="button" disabled={markAll.isPending || !query.data?.items.some((item) => !item.read_at)} onClick={() => markAll.mutate()}>Mark all as read</button></div>
     <div className="notification-filter" role="group" aria-label="Notification filter"><button type="button" aria-pressed={!unreadOnly} onClick={() => { setUnreadOnly(false); setOffset(0); }}>All updates</button><button type="button" aria-pressed={unreadOnly} onClick={() => { setUnreadOnly(true); setOffset(0); }}>Unread</button></div>
     {query.isLoading ? <p role="status">Loading notifications…</p> : query.isError ? <div className="notification-state" role="alert"><p>We couldn’t load your notifications.</p><button type="button" onClick={() => void query.refetch()}>Try again</button></div> : !query.data?.items.length ? <div className="notification-state"><h2>{unreadOnly ? 'No unread updates' : 'You’re all caught up'}</h2><p>New booking, assignment and billing updates will appear here.</p></div> : <div className="notification-list">{query.data.items.map((item) => {
       const target = relatedPath(item.related_entity_type, item.related_entity_id);
@@ -23,7 +23,7 @@ export function NotificationCenterPage() {
 }
 
 const preferenceLabels: Array<[keyof Omit<import('./types').NotificationPreferences, 'updated_at'>, string, string]> = [
-  ['in_app_enabled', 'In-app notifications', 'Show routine updates in your MobilityMate notification centre. Safety-critical alerts remain enabled.'],
+  ['in_app_enabled', 'In-app notifications', 'Show routine updates in your RideReady notification centre. Safety-critical alerts remain enabled.'],
   ['email_enabled', 'Email delivery preference', 'Requests email delivery where a provider is configured; this setting does not confirm email delivery.'],
   ['booking_updates', 'Booking updates', 'Ride booking and recurring schedule changes.'],
   ['assignment_updates', 'Assignment updates', 'Driver offers and assignment changes.'],

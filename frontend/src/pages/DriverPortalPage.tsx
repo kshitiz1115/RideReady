@@ -19,7 +19,7 @@ const statusCopy: Record<string, string> = {
   under_review: 'Our operations team is reviewing your information and submitted documents.',
   rejected: 'Your application needs changes. Review the feedback below, update your application, and resubmit.',
   verified: 'Your driver profile is approved. You can manage vehicles and availability below.',
-  suspended: 'Your driver access is temporarily suspended. Contact MobilityMate support for next steps.',
+  suspended: 'Your driver access is temporarily suspended. Contact RideReady support for next steps.',
 };
 
 export function DriverPortalPage() {

@@ -2,7 +2,7 @@
 
 ## Existing foundation and migration
 
-MobilityMate already had `trusted_contacts` and `emergency_incidents`, a PostGIS geography point, and an emergency status enum. Trusted contacts include the `notify_on_emergency` consent switch. The existing notification outbox supports in-app safety notifications. There was no SOS API, incident status audit table, incident idempotency key/reference, or assigned-driver link.
+RideReady already had `trusted_contacts` and `emergency_incidents`, a PostGIS geography point, and an emergency status enum. Trusted contacts include the `notify_on_emergency` consent switch. The existing notification outbox supports in-app safety notifications. There was no SOS API, incident status audit table, incident idempotency key/reference, or assigned-driver link.
 
 Migration `2bd73a1c90ef` follows `c42e9a7d31bf`. It renames the persisted `open` enum value to `active` (the Python `OPEN` alias remains for compatibility), adds incident references, passenger-scoped idempotency keys and an optional driver foreign key, and creates the append-only status-event table. Existing incident rows are retained and backfilled with stable references/keys and an available assigned driver. Existing incidents have no fabricated transition history.
 

@@ -27,3 +27,28 @@
   .site-header .main-nav .header-action{display:inline-flex}
   .site-header .main-nav .nav-button{justify-content:flex-start}
 }
+
+.brand-logo{width:38px;height:38px;border-radius:10px;box-shadow:0 5px 16px #27634f18}
+.role-entry-page{min-height:calc(100vh - 140px);padding-block:70px 90px}
+.role-entry-heading{max-width:680px;margin-bottom:28px}
+.role-entry-heading h1{font:400 clamp(38px,5vw,58px)/1.05 Georgia,serif;letter-spacing:-2px;margin:14px 0}
+.role-entry-heading>p:last-child{color:var(--muted);line-height:1.65}
+.role-entry-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.role-entry-card{padding:28px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.role-entry-card h2{font:400 26px Georgia,serif;margin:18px 0 8px}
+.role-entry-card p{min-height:58px;color:var(--muted);font-size:13px;line-height:1.65}
+.role-entry-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#e7f0df;color:var(--green);font:700 16px Georgia,serif}
+.role-entry-actions{display:flex;align-items:center;gap:20px;margin-top:22px}
+.role-entry-admin{margin-top:22px;color:var(--muted);font-size:12px}
+.role-entry-admin a{text-decoration:underline}
+.interface-mode-control{display:flex;align-items:center;gap:7px;margin:0 0 18px;padding:8px;border:1px solid var(--line);border-radius:8px;background:#fff;width:fit-content}
+.interface-mode-control>span{padding:0 7px;color:var(--muted);font-size:11px;font-weight:700}
+.interface-mode-control button{min-height:36px;padding:7px 10px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:650 11px system-ui;cursor:pointer}
+.interface-mode-control button.active{background:var(--green);color:#fff}
+.interface-mode-control button:focus-visible{outline:3px solid #86a866;outline-offset:2px}
+.child-mode-notice{max-width:520px;margin:0;padding:12px;border-left:3px solid #86a866;background:#eef4ea;color:#3e5849;font-size:12px;line-height:1.55}
+body[data-interface-mode="senior"]{font-size:18px}
+body[data-interface-mode="senior"] .button,body[data-interface-mode="senior"] .main-nav,body[data-interface-mode="senior"] .interface-mode-control button{font-size:15px;min-height:48px}
+body[data-interface-mode="senior"] .dashboard-page{font-size:16px}
+body[data-interface-mode="child"] .interface-mode-control{border-radius:12px}
+@media(max-width:620px){.role-entry-grid{grid-template-columns:1fr}.role-entry-page{padding-block:45px 60px}.role-entry-actions{align-items:flex-start;flex-direction:column}.interface-mode-control{width:100%;overflow-x:auto}.interface-mode-control button{flex:1}}

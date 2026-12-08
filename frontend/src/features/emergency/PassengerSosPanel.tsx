@@ -12,7 +12,7 @@ function IncidentDetails({ incident }: { incident: EmergencyIncident }) {
     <h2 id="sos-incident-heading">Incident {current.incident_reference}</h2>
     <p>Status: <strong>{current.status.replaceAll('_', ' ')}</strong></p>
     <p>{current.description || 'Your incident has been recorded for authorized review.'}</p>
-    <p className="booking-field-help">MobilityMate records this in-app incident. It does not contact police, ambulance or other emergency services. If you need immediate help, contact local emergency services.</p>
+    <p className="booking-field-help">RideReady records this in-app incident. It does not contact police, ambulance or other emergency services. If you need immediate help, contact local emergency services.</p>
     {detail.isError && <p role="alert">Incident details could not be refreshed. The activation confirmation above is still available.</p>}
     <button type="button" className="button button-secondary" onClick={() => void detail.refetch()} disabled={detail.isFetching}> {detail.isFetching ? 'Refreshing…' : 'Refresh incident details'}</button>
     {current.status_history.length > 0 && <ol aria-label="Incident status history">{current.status_history.map((event, index) => <li key={`${event.created_at}-${index}`}>{event.status.replaceAll('_', ' ')} · <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time></li>)}</ol>}

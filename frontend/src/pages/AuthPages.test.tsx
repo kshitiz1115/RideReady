@@ -162,6 +162,7 @@ describe('authentication screens', () => {
   });
 
   it('shows pending driver details to administrators and supports approval actions', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
     const administrator = { ...account, roles: ['admin'] };
     const application = {
       profile: {

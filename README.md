@@ -1,4 +1,4 @@
-# MobilityMate
+# RideReady
 
 An inclusive mobility platform foundation with FastAPI authentication/user management, React login and registration, and PostgreSQL/PostGIS-backed models. Ride booking and other mobility workflows remain out of scope until their milestones.
 
@@ -65,9 +65,11 @@ The Compose services publish PostgreSQL on host port `5433` and Redis on `6380` 
 
 Authentication endpoints and the development caregiver acceptance workflow are described in [docs/authentication-design.md](./docs/authentication-design.md). A new passenger can register at `/register`; login and registration are connected to the API, with refresh tokens kept in HttpOnly cookies.
 
+For a safe local passenger/admin/driver demo setup, see [docs/local-demo-setup.md](docs/local-demo-setup.md).
+
 ## Database migrations
 
-From `backend/`, run `alembic upgrade head` after starting PostgreSQL/PostGIS. The MobilityMate schema and relationship notes are in [docs/database-design.md](./docs/database-design.md). Authentication adds a refresh-session table in a subsequent Alembic revision. Add schema changes through migrations; do not edit the database directly or add seed data to migrations.
+From `backend/`, run `alembic upgrade head` after starting PostgreSQL/PostGIS. The RideReady schema and relationship notes are in [docs/database-design.md](./docs/database-design.md). Authentication adds a refresh-session table in a subsequent Alembic revision. Add schema changes through migrations; do not edit the database directly or add seed data to migrations.
 
 ## Checks
 

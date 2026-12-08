@@ -260,11 +260,21 @@ def discover_candidates(db: Session, target: RideTarget, exclude_driver_ids: set
             continue
         meters = float(meters)
         distance_score = max(0.0, 1.0 - meters / settings.matching_pickup_radius_meters)
-        score = distance_score * settings.matching_distance_weight
+        experience_score = min(1.0, (driver.years_experience or 0) / 20.0)
+        qualification_score = min(1.0, len(driver_codes) / 8.0)
+        score = (
+            distance_score * settings.matching_distance_weight
+            + experience_score * settings.matching_experience_weight
+            + qualification_score * settings.matching_qualification_weight
+        )
         candidates.append(Candidate(driver.id, vehicle.id, meters, score,
                                     {"distance_score": round(distance_score, 4),
                                      "distance_weight": settings.matching_distance_weight,
                                      "weighted_distance_score": round(score, 4),
+                                     "experience_score": round(experience_score, 4),
+                                     "experience_weight": settings.matching_experience_weight,
+                                     "qualification_score": round(qualification_score, 4),
+                                     "qualification_weight": settings.matching_qualification_weight,
                                      "distance_meters": round(meters, 1),
                                      "radius_meters": settings.matching_pickup_radius_meters,
                                      "ranking_signal": "straight_line_geography", "eta": None}))
@@ -367,7 +377,16 @@ def evaluate_candidate_eligibility(db: Session, target: RideTarget) -> list[dict
                 reasons.append("vehicle_has_overlapping_assignment")
         eligible = not reasons
         distance_score = max(0.0, 1.0 - meters_value / settings.matching_pickup_radius_meters) if meters_value is not None else 0.0
-        score = distance_score * settings.matching_distance_weight if eligible else None
+        experience_score = min(1.0, (driver.years_experience or 0) / 20.0)
+        qualification_score = 0.0
+        if vehicle is not None:
+            driver_codes = {link.capability.code for link in driver.assistance_capabilities}
+            qualification_score = min(1.0, len(driver_codes) / 8.0)
+        score = (
+            distance_score * settings.matching_distance_weight
+            + experience_score * settings.matching_experience_weight
+            + qualification_score * settings.matching_qualification_weight
+        ) if eligible else None
         results.append({
             "driver_profile_id": driver.id,
             "driver_display_name": user.full_name,
@@ -380,6 +399,10 @@ def evaluate_candidate_eligibility(db: Session, target: RideTarget) -> list[dict
                 "distance_score": round(distance_score, 4),
                 "distance_weight": settings.matching_distance_weight,
                 "weighted_distance_score": round(score, 4),
+                "experience_score": round(experience_score, 4),
+                "experience_weight": settings.matching_experience_weight,
+                "qualification_score": round(qualification_score, 4),
+                "qualification_weight": settings.matching_qualification_weight,
                 "radius_meters": settings.matching_pickup_radius_meters,
                 "ranking_signal": "straight_line_geography",
                 "eta": None,

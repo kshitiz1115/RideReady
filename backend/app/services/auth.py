@@ -107,6 +107,22 @@ def login(db: Session, data: LoginRequest) -> tuple[User, str, str, int, str]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password.", headers={"WWW-Authenticate": "Bearer"})
     if user.status is not AccountStatus.ACTIVE:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is not active.")
+    if data.expected_role:
+        from app.db.models.enums import UserRole
+        try:
+            expected = UserRole(data.expected_role)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "The requested account role is invalid.") from exc
+        if not any(assignment.role is expected for assignment in user.role_assignments):
+            if expected is UserRole.DRIVER:
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    "This account does not have approved driver access. Open the driver application to begin verification.",
+                )
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                f"This account is not registered for the {expected.value} experience.",
+            )
     access, expires_in = make_access_token(user)
     refresh, csrf, _ = _issue_refresh_session(db, user.id)
     db.commit()

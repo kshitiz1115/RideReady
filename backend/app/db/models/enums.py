@@ -23,6 +23,12 @@ class AssistancePreference(StrEnum):
     FULL_ASSISTANCE = "full_assistance"
 
 
+class InterfaceMode(StrEnum):
+    STANDARD = "standard"
+    SENIOR = "senior"
+    CHILD = "child"
+
+
 class AccessibilityNeed(StrEnum):
     WHEELCHAIR = "wheelchair"
     POWERED_WHEELCHAIR = "powered_wheelchair"

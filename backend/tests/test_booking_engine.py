@@ -81,6 +81,19 @@ def test_booking_create_retrieve_ownership_and_validation(client):
     assert client.get(f"/api/v1/bookings/{data['id']}", headers=other_headers).status_code == 404
 
 
+def test_child_interface_mode_blocks_independent_booking_creation(client):
+    headers, _ = create_passenger(client, "child-mode@example.com", "+14155550124")
+    changed = client.patch(
+        "/api/v1/users/me/passenger-profile",
+        json={"interface_mode": "child"},
+        headers=headers,
+    )
+    assert changed.status_code == 200, changed.text
+    blocked = client.post("/api/v1/bookings", json=booking_payload(), headers=headers)
+    assert blocked.status_code == 403
+    assert "Independent booking" in blocked.text
+
+
 def test_recurring_daily_weekly_occurrences_are_idempotent_and_pauseable(client, db_session):
     headers, profile = create_passenger(client, "recurring@example.com", "+14155550123")
     start = date.today() + timedelta(days=1)

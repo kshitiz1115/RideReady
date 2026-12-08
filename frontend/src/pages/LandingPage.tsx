@@ -6,7 +6,7 @@ export function LandingPage() {
       <section className="hero section-wrap" aria-labelledby="hero-title">
         <div className="hero-copy">
           <p className="eyebrow"><span className="eyebrow-dot" /> A more thoughtful way to move</p>
-          <h1 id="hero-title">Your journey.<br /><span>On your terms.</span></h1>
+          <h1 id="hero-title">Ready for every journey.<br /><span>On your terms.</span></h1>
           <p className="hero-description">A mobility companion built around the way you travel—with clearer choices, more confidence, and accessibility at every step.</p>
           <div className="hero-actions">
             <Link className="button button-primary" to="/dashboard">Explore your dashboard <span aria-hidden="true">↗</span></Link>

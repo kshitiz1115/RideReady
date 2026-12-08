@@ -1,4 +1,4 @@
-# MobilityMate subscription and billing engine
+# RideReady subscription and billing engine
 
 ## Architecture
 

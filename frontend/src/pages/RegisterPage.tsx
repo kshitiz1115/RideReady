@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiRequestError } from '../lib/api';
 
-export function RegisterPage() {
+export function RegisterPage({ role = 'passenger' }: { role?: 'passenger' | 'driver' } = {}) {
   const { register } = useAuth();
   const navigate = useNavigate();
   const [fullName, setFullName] = useState('');
@@ -32,7 +32,7 @@ export function RegisterPage() {
     setBusy(true);
     try {
       await register({ full_name: fullName.trim(), email: email.trim(), phone_number: phone.trim(), password });
-      navigate('/dashboard', { replace: true });
+      navigate(role === 'driver' ? '/driver' : '/dashboard', { replace: true });
     } catch (cause) {
       if (cause instanceof ApiRequestError && Object.keys(cause.fields).length > 0) {
         setFieldErrors(cause.fields);
@@ -46,9 +46,9 @@ export function RegisterPage() {
   return (
     <section className="auth-page section-wrap" aria-labelledby="register-title">
       <div className="auth-card auth-card-wide">
-        <p className="eyebrow">YOUR JOURNEY STARTS HERE</p>
-        <h1 id="register-title">Create your account.</h1>
-        <p className="auth-intro">A personal mobility space, shaped around you.</p>
+        <p className="eyebrow">{role === 'driver' ? 'DRIVER APPLICATION' : 'YOUR JOURNEY STARTS HERE'}</p>
+        <h1 id="register-title">{role === 'driver' ? 'Apply to drive with RideReady.' : 'Create your passenger account.'}</h1>
+        <p className="auth-intro">{role === 'driver' ? 'Create an account, then complete licence, document and vehicle verification.' : 'A personal mobility space, shaped around you.'}</p>
         <form onSubmit={submit} noValidate>
           <label htmlFor="register-name">Full name</label>
           <input id="register-name" name="name" autoComplete="name" required minLength={1} maxLength={160} value={fullName} onChange={(event) => setFullName(event.target.value)} />
@@ -68,7 +68,7 @@ export function RegisterPage() {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button-primary auth-submit" disabled={busy}>{busy ? 'Creating account…' : 'Create passenger account'}<span aria-hidden="true">→</span></button>
         </form>
-        <p className="auth-switch">Already have an account? <Link to="/login">Sign in</Link></p>
+        <p className="auth-switch">Already have an account? <Link to={role === 'driver' ? '/driver/login' : '/passenger/login'}>Sign in</Link></p>
       </div>
     </section>
   );

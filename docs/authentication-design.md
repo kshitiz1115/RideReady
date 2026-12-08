@@ -1,4 +1,4 @@
-# MobilityMate Authentication and User Management
+# RideReady Authentication and User Management
 
 ## Architecture
 

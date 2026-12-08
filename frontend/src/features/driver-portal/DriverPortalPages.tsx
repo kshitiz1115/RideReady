@@ -14,7 +14,7 @@ function errorText(error: unknown) {
     if (error.statusCode === 403) return 'Your driver account is not authorized for this action.';
     if (error.statusCode === 422) return error.message || 'Some details were not accepted. Review the request and try again.';
   }
-  return error instanceof Error ? error.message : 'MobilityMate could not load this information. Please try again.';
+  return error instanceof Error ? error.message : 'RideReady could not load this information. Please try again.';
 }
 
 function Loading({ label }: { label: string }) {

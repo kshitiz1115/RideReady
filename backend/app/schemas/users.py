@@ -9,6 +9,7 @@ from app.db.models.enums import (
     AssistancePreference,
     BackgroundCheckStatus,
     CaregiverPermission,
+    InterfaceMode,
     MobilityDevice,
     UserRole,
     VerificationStatus,
@@ -31,6 +32,7 @@ class PassengerProfileRead(BaseModel):
     id: UUID
     assistance_preference: AssistancePreference
     assistance_instructions: str | None
+    interface_mode: InterfaceMode
     accessibility_requirements: list[AccessibilityRequirementRead]
 
 
@@ -71,6 +73,7 @@ class PassengerProfilePatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     assistance_preference: AssistancePreference | None = None
     assistance_instructions: str | None = Field(default=None, max_length=2000)
+    interface_mode: InterfaceMode | None = None
     accessibility_requirements: list[AccessibilityRequirementWrite] | None = None
 
     @field_validator("accessibility_requirements")

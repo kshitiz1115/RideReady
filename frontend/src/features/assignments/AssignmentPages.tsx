@@ -11,7 +11,7 @@ function messageFor(error: unknown) {
   if (error instanceof ApiRequestError && error.statusCode === 404) return 'This assignment or ride could not be found for your account.';
   if (error instanceof ApiRequestError && error.statusCode === 403) return 'Your account is not authorized to view this information.';
   if (error instanceof ApiRequestError && error.statusCode === 422) return error.message || 'Review the submitted details and try again.';
-  return error instanceof Error ? error.message : 'MobilityMate could not load this information. Please try again.';
+  return error instanceof Error ? error.message : 'RideReady could not load this information. Please try again.';
 }
 function ErrorPanel({ error, retry }: { error: unknown; retry: () => void }) {
   return <div className="assignment-error" role="alert"><p>{messageFor(error)}</p><button className="button button-secondary" type="button" onClick={retry}>Try again</button></div>;

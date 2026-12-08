@@ -19,6 +19,7 @@ from app.db.models.enums import (
     AccessibilityNeed,
     AssistancePreference,
     CaregiverPermission,
+    InterfaceMode,
     MobilityDevice,
     RelationshipStatus,
     enum_type,
@@ -43,6 +44,12 @@ class PassengerProfile(TimestampMixin, Base):
         default=AssistancePreference.INDEPENDENT,
     )
     assistance_instructions: Mapped[str | None] = mapped_column(Text)
+    interface_mode: Mapped[InterfaceMode] = mapped_column(
+        enum_type(InterfaceMode, "interface_mode"),
+        nullable=False,
+        default=InterfaceMode.STANDARD,
+        server_default="standard",
+    )
 
     user: Mapped["User"] = relationship(back_populates="passenger_profile")
     accessibility_requirements: Mapped[list["AccessibilityRequirement"]] = relationship(

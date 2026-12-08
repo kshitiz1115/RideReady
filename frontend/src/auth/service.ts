@@ -18,8 +18,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const authService = {
-  login(email: string, password: string) {
-    return request<TokenResponse>('auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+  login(email: string, password: string, expectedRole?: 'passenger' | 'driver' | 'admin') {
+    return request<TokenResponse>('auth/login', { method: 'POST', body: JSON.stringify({ email, password, ...(expectedRole ? { expected_role: expectedRole } : {}) }) });
   },
   register(values: { full_name: string; email: string; phone_number: string; password: string }) {
     return request<AuthUser>('auth/register', { method: 'POST', body: JSON.stringify(values) });

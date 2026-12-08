@@ -2,7 +2,7 @@
 
 ## Workflow and authorization
 
-An active MobilityMate account submits its own driver application at `POST /api/v1/drivers/me/application`. The endpoint creates the existing `DriverProfile` and starts it in `pending` review; it **does not** add a `driver` role. An administrator reviews the application and can set it to `under_review`, `verified` (approved), `rejected`, or `suspended`. Approval adds the driver role only after the background status is `cleared`; rejection or suspension removes it. Reactivation uses the same admin-only verified decision. The older admin-provisioned onboarding endpoint remains for compatibility and uses the same profile and approval logic.
+An active RideReady account submits its own driver application at `POST /api/v1/drivers/me/application`. The endpoint creates the existing `DriverProfile` and starts it in `pending` review; it **does not** add a `driver` role. An administrator reviews the application and can set it to `under_review`, `verified` (approved), `rejected`, or `suspended`. Approval adds the driver role only after the background status is `cleared`; rejection or suspension removes it. Reactivation uses the same admin-only verified decision. The older admin-provisioned onboarding endpoint remains for compatibility and uses the same profile and approval logic.
 
 The storage enum is shared with other verification models, so API state names map to the milestone terminology as follows: `pending` means `PENDING_REVIEW`; `verified` means `APPROVED`. `not_submitted`, `under_review`, `rejected`, and `suspended` map directly. No public registration path can assign driver or administrator roles.
 

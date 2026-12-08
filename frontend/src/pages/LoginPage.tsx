@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 
-export function LoginPage() {
+export function LoginPage({ expectedRole }: { expectedRole?: 'passenger' | 'driver' | 'admin' } = {}) {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -21,7 +21,7 @@ export function LoginPage() {
     }
     setBusy(true);
     try {
-      await login(email.trim(), password);
+      await login(email.trim(), password, expectedRole);
       const destination = (location.state as { from?: string } | null)?.from ?? '/dashboard';
       navigate(destination, { replace: true });
     } catch (cause) {
@@ -46,7 +46,7 @@ export function LoginPage() {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button-primary auth-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}<span aria-hidden="true">→</span></button>
         </form>
-        <p className="auth-switch">New to MobilityMate? <Link to="/register">Create an account</Link></p>
+        <p className="auth-switch">New to RideReady? <Link to={expectedRole === 'driver' ? '/driver/register' : expectedRole === 'passenger' ? '/passenger/register' : '/choose-role'}>Create an account</Link></p>
       </div>
     </section>
   );

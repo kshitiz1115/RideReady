@@ -37,7 +37,7 @@ function statusMessage(error: unknown): string {
     if (error.statusCode === 422) return error.message || 'Please check the submitted details.';
     return error.message;
   }
-  return error instanceof Error ? error.message : 'MobilityMate could not complete this request. Please try again.';
+  return error instanceof Error ? error.message : 'RideReady could not complete this request. Please try again.';
 }
 
 function ErrorPanel({ error, retry, actionLabel = 'Try again' }: { error: unknown; retry: () => void; actionLabel?: string }) {
