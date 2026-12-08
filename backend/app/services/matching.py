@@ -139,10 +139,16 @@ def _required_capabilities(requirements: list[dict]) -> tuple[set[VehicleCapabil
         "service_animal": VehicleCapabilityCode.SERVICE_ANIMAL,
         "other": VehicleCapabilityCode.OTHER,
     }
+    supported_without_vehicle_capability = {"walker", "cane_or_crutches", "extra_time"}
     for requirement in requirements:
         need = str(requirement.get("need", "")).lower()
         wheelchair = wheelchair or need in {"wheelchair", "powered_wheelchair"} or bool(requirement.get("requires_wheelchair_access"))
-        if need and need not in {"wheelchair", "powered_wheelchair", *mappings}:
+        if need and need not in {
+            "wheelchair",
+            "powered_wheelchair",
+            *mappings,
+            *supported_without_vehicle_capability,
+        }:
             supported = False
         if requirement.get("requires_ramp"):
             required.add(VehicleCapabilityCode.WHEELCHAIR_RAMP)

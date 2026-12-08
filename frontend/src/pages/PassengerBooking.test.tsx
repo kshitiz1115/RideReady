@@ -14,7 +14,12 @@ import { JourneyDetailsPage, RecurringJourneyDetailsPage } from './JourneyDetail
 const mocks = vi.hoisted(() => ({
   apiRequest: vi.fn(),
   auth: {
-    user: { id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'] } as { id: string; full_name: string; roles: string[] } | null,
+    user: { id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'] } as {
+      id: string;
+      full_name: string;
+      roles: string[];
+      passenger_profile?: { interface_mode: 'standard' | 'senior' | 'child' };
+    } | null,
     loading: false,
     hasRole: (...roles: string[]) => roles.some((role) => mocks.auth.user?.roles.includes(role)),
   },
@@ -56,8 +61,14 @@ function bookingRoutes(path = '/journeys/12345678-1111-4111-8111-123456789abc') 
   </Routes></MemoryRouter></QueryClientProvider>);
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
-beforeEach(() => { mocks.auth.user = { id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'] }; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); localStorage.removeItem('rideready-interface-mode'); });
+beforeEach(() => {
+  mocks.auth.user = { id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'], passenger_profile: { interface_mode: 'standard' } };
+  mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) =>
+    path === 'users/me/passenger-profile' && init?.method === 'PATCH'
+      ? { interface_mode: JSON.parse(String(init.body)).interface_mode }
+      : []);
+});
 
 describe('passenger booking experience', () => {
   it('loads the passenger dashboard from real query responses and shows empty states', async () => {
@@ -66,6 +77,44 @@ describe('passenger booking experience', () => {
     expect(await screen.findByRole('heading', { name: /Good to have you here, Avery/i })).toBeInTheDocument();
     expect(await screen.findByText('Nothing on the calendar yet')).toBeInTheDocument();
     expect(screen.getByText('No repeating rides')).toBeInTheDocument();
+  });
+
+  it('uses the server interface preference instead of stale local storage', async () => {
+    localStorage.setItem('rideready-interface-mode', 'child');
+    mocks.auth.user = {
+      id: 'user-1', full_name: 'Avery Passenger', roles: ['passenger'],
+      passenger_profile: { interface_mode: 'senior' },
+    };
+    renderPage(<DashboardPage />);
+    expect(await screen.findByRole('button', { name: 'Senior' })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.body).toHaveAttribute('data-interface-mode', 'senior');
+    expect(screen.getByRole('link', { name: /Book a ride/ })).toBeInTheDocument();
+  });
+
+  it('saves a mode change before applying it and reports persistence errors', async () => {
+    mocks.apiRequest.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === 'users/me/passenger-profile' && init?.method === 'PATCH') {
+        throw new Error('Preference save failed.');
+      }
+      return [];
+    });
+    renderPage(<DashboardPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Senior' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Preference save failed.');
+    expect(screen.getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');
+    expect(document.body).toHaveAttribute('data-interface-mode', 'standard');
+  });
+
+  it('keeps child mode locked in the interface and hides independent booking actions', async () => {
+    mocks.auth.user = {
+      id: 'child-user', full_name: 'Sam Passenger', roles: ['passenger'],
+      passenger_profile: { interface_mode: 'child' },
+    };
+    renderPage(<DashboardPage />);
+    expect(await screen.findByRole('button', { name: 'Child' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Standard' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Book a ride/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/authorized caregiver/i)).toBeInTheDocument();
   });
 
   it('lists upcoming journey results from the booking API', async () => {

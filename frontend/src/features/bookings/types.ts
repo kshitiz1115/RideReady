@@ -28,6 +28,7 @@ export interface Booking {
   special_assistance_instructions: string | null;
   notes: string | null;
   cancellation_reason: string | null;
+  created_by_user_id?: string | null;
 }
 
 export type RecurrenceFrequency = 'daily' | 'weekly' | 'monthly' | 'custom';

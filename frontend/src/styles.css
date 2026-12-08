@@ -50,6 +50,8 @@
 body[data-interface-mode="senior"]{font-size:18px}
 body[data-interface-mode="senior"] .button,body[data-interface-mode="senior"] .main-nav,body[data-interface-mode="senior"] .interface-mode-control button{font-size:15px;min-height:48px}
 body[data-interface-mode="senior"] .dashboard-page{font-size:16px}
+body[data-interface-mode="senior"] :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea,button){min-height:48px;font-size:1rem}
+body[data-interface-mode="senior"] :is(input[type="checkbox"],input[type="radio"]){width:20px;height:20px}
 body[data-interface-mode="child"] .interface-mode-control{border-radius:12px}
 @media(max-width:620px){.role-entry-grid{grid-template-columns:1fr}.role-entry-page{padding-block:45px 60px}.role-entry-actions{align-items:flex-start;flex-direction:column}.interface-mode-control{width:100%;overflow-x:auto}.interface-mode-control button{flex:1}}
 

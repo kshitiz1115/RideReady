@@ -6,22 +6,34 @@ import { useBookingHistory, useRecurringBookings, useUpcomingBookings } from '..
 
 export function DashboardPage() {
   const { user, apiRequest } = useAuth();
+  const serverMode = user?.passenger_profile?.interface_mode;
   const [interfaceMode, setInterfaceMode] = useState<'standard' | 'senior' | 'child'>(
-    () => (localStorage.getItem('rideready-interface-mode') as 'standard' | 'senior' | 'child') || user?.passenger_profile?.interface_mode || 'standard'
+    () => serverMode ?? (['standard', 'senior', 'child'].includes(localStorage.getItem('rideready-interface-mode') ?? '')
+      ? localStorage.getItem('rideready-interface-mode') as 'standard' | 'senior' | 'child'
+      : 'standard')
   );
+  const [modeError, setModeError] = useState('');
+  const [modeSaving, setModeSaving] = useState(false);
   useEffect(() => {
     document.body.dataset.interfaceMode = interfaceMode;
     localStorage.setItem('rideready-interface-mode', interfaceMode);
   }, [interfaceMode]);
+  useEffect(() => {
+    if (serverMode) setInterfaceMode(serverMode);
+  }, [serverMode]);
   async function changeMode(mode: 'standard' | 'senior' | 'child') {
-    setInterfaceMode(mode);
+    setModeError('');
+    setModeSaving(true);
     try {
-      await apiRequest('users/me/passenger-profile', {
+      const saved = await apiRequest<{ interface_mode: 'standard' | 'senior' | 'child' }>('users/me/passenger-profile', {
         method: 'PATCH',
         body: JSON.stringify({ interface_mode: mode }),
       });
-    } catch {
-      // The interface preference remains usable locally; the next profile load will reconcile it.
+      setInterfaceMode(saved.interface_mode);
+    } catch (cause) {
+      setModeError(cause instanceof Error ? cause.message : 'Interface preference could not be saved.');
+    } finally {
+      setModeSaving(false);
     }
   }
   const passenger = user?.roles.includes('passenger') ?? false;
@@ -34,14 +46,17 @@ export function DashboardPage() {
   const upcomingRide = upcoming.data?.[0];
   const recent = (history.data ?? []).slice(0, 2);
   return <section className="dashboard-page section-wrap" aria-labelledby="dashboard-title">
-    <div className="interface-mode-control" aria-label="Choose interface size and complexity">
+    {interfaceMode === 'child' ? <div className="interface-mode-control" aria-label="Current interface mode">
+      <span>Experience</span><button type="button" className="active" aria-pressed="true" disabled>Child</button>
+    </div> : <div className="interface-mode-control" aria-label="Choose interface size and complexity">
       <span>Experience</span>
       {(['standard', 'senior', 'child'] as const).map((mode) => (
-        <button key={mode} type="button" className={interfaceMode === mode ? 'active' : ''} aria-pressed={interfaceMode === mode} onClick={() => void changeMode(mode)}>
+        <button key={mode} type="button" className={interfaceMode === mode ? 'active' : ''} aria-pressed={interfaceMode === mode} disabled={modeSaving} onClick={() => void changeMode(mode)}>
           {mode === 'standard' ? 'Standard' : mode === 'senior' ? 'Senior' : 'Child'}
         </button>
       ))}
-    </div>
+    </div>}
+    {modeError && <p className="form-error" role="alert">{modeError}</p>}
     <div className="dashboard-heading"><div><p className="eyebrow"><span className="eyebrow-dot" /> YOUR MOBILITY SPACE</p><h1 id="dashboard-title">Good to have you here, {user?.full_name.split(' ')[0]}.</h1><p>Plan ahead, save a routine, or pick up where you left off.</p></div><div className="date-chip">Your dashboard</div></div>
     {interfaceMode === 'child' ? (
       <div className="passenger-quick-actions"><p className="child-mode-notice" role="status">Booking and account changes require an authorized caregiver. You can view journeys and safety tools.</p><Link className="text-link" to="/journeys">View journeys</Link><Link className="text-link" to="/notifications">Trusted updates</Link></div>

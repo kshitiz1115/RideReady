@@ -15,7 +15,7 @@ from app.db.models import (
     User,
     UserRoleAssignment,
 )
-from app.db.models.enums import AccountStatus, RelationshipStatus, UserRole
+from app.db.models.enums import AccountStatus, InterfaceMode, RelationshipStatus, UserRole
 from app.schemas.auth import normalize_phone
 from app.schemas.users import (
     CaregiverDecision,
@@ -108,9 +108,11 @@ def list_caregiver_children(
 ) -> list[dict]:
     relationships = db.scalars(
         select(CaregiverRelationship)
+        .join(CaregiverRelationship.passenger_profile)
         .where(
             CaregiverRelationship.caregiver_user_id == user.id,
             CaregiverRelationship.status == RelationshipStatus.ACTIVE,
+            PassengerProfile.interface_mode == InterfaceMode.CHILD,
         )
         .options(
             selectinload(CaregiverRelationship.passenger_profile).selectinload(PassengerProfile.user)

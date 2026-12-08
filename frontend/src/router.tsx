@@ -23,6 +23,7 @@ import { AccessibilityProfilePage } from './pages/AccessibilityProfilePage';
 import { DriverQualificationsPage } from './pages/DriverQualificationsPage';
 import { AdminQualificationsPage } from './pages/AdminQualificationsPage';
 import { GuardianChildrenPage } from './pages/GuardianChildrenPage';
+import { GuardianChildAccessibilityPage } from './pages/GuardianChildAccessibilityPage';
 
 export const router = createBrowserRouter([
   {
@@ -60,6 +61,7 @@ export const router = createBrowserRouter([
       ] },
       { element: <ProtectedRoute roles={['caregiver']} />, children: [
         { path: '/guardian/children', element: <GuardianChildrenPage /> },
+        { path: '/guardian/children/:childUserId/accessibility', element: <GuardianChildAccessibilityPage /> },
       ] },
       { element: <ProtectedRoute />, children: [{ path: '/driver', element: <DriverPortalPage /> }] },
       { element: <ProtectedRoute roles={['driver']} />, children: [

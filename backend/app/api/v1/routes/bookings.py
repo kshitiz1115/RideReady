@@ -456,6 +456,7 @@ def mutate_occurrence(
     db: Session, occurrence_id: UUID, user: User, reason: str, *, skip: bool
 ) -> RideOccurrence:
     passenger = passenger_for_user(db, user)
+    require_child_booking_authorization(db, passenger, user)
     occurrence = db.scalar(
         select(RideOccurrence)
         .join(RecurringBooking)

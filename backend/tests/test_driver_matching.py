@@ -14,6 +14,7 @@ from app.db.models import (
     AssignmentStatusEvent,
     Booking,
     DriverProfile,
+    DriverQualification,
     NotificationOutbox,
     PassengerProfile,
     RideAssignment,
@@ -266,10 +267,11 @@ def test_missing_pending_and_rejected_qualifications_block_matching(client, db_s
         client, admin_headers, "Qualification candidate", longitude=-122.42, accessible=True,
         capabilities=["transfer_assistance"],
     )
+    scheduled = datetime.now(UTC) + timedelta(days=5)
     booking = _booking(
         client,
         passenger_headers,
-        datetime.now(UTC) + timedelta(days=5),
+        scheduled,
         [{"need": "transfer_assistance", "required_qualifications": ["transfer_assistance"]}],
     )
     assert booking.status_code == 201
@@ -310,6 +312,153 @@ def test_missing_pending_and_rejected_qualifications_block_matching(client, db_s
     candidates = client.get(path, headers=admin_headers)
     assert candidates.status_code == 200
     assert [(item["driver_profile_id"], item["vehicle_id"]) for item in candidates.json()] == [(driver_id, vehicle_id)]
+    qualification = db_session.query(DriverQualification).filter_by(
+        driver_profile_id=UUID(driver_id),
+    ).one()
+    qualification.expires_at = scheduled.date() - timedelta(days=1)
+    db_session.commit()
+    assert client.get(path, headers=admin_headers).json() == []
+    diagnostics = client.get(
+        f"/api/v1/admin/bookings/{booking.json()['id']}/candidate-results",
+        headers=admin_headers,
+    )
+    assert diagnostics.status_code == 200
+    result = next(item for item in diagnostics.json() if item["driver_profile_id"] == driver_id)
+    assert "required_qualification_expired:transfer_assistance" in result["exclusion_reasons"]
+    qualification.expires_at = scheduled.date() + timedelta(days=1)
+    qualification.status = VerificationStatus.EXPIRED
+    db_session.commit()
+    assert client.get(path, headers=admin_headers).json() == []
+    qualification.status = VerificationStatus.VERIFIED
+    db_session.commit()
+    assert len(client.get(path, headers=admin_headers).json()) == 1
+
+
+def test_optional_approved_qualification_improves_rank_without_excluding_candidates(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    _first_driver, first_id, _ = _driver(
+        client, admin_headers, "No optional qualification", longitude=-122.42, accessible=False,
+    )
+    second_driver, second_id, _ = _driver(
+        client, admin_headers, "Optional qualification", longitude=-122.42, accessible=False,
+    )
+    when = datetime.now(UTC) + timedelta(days=7)
+    booking = _booking(client, passenger_headers, when, [])
+    assert booking.status_code == 201, booking.text
+
+    assert client.post(
+        "/api/v1/drivers/me/qualifications",
+        headers=passenger_headers,
+        json={"qualification_type": "senior_friendly_assistance", "description": "Passenger must not submit"},
+    ).status_code == 403
+    submitted = client.post(
+        "/api/v1/drivers/me/qualifications",
+        headers=second_driver,
+        json={"qualification_type": "senior_friendly_assistance", "description": "Optional senior-friendly assistance"},
+    )
+    assert submitted.status_code == 201, submitted.text
+    qualification_id = submitted.json()["id"]
+    assert client.post(
+        f"/api/v1/admin/qualifications/{qualification_id}/review",
+        headers=second_driver,
+        json={"status": "verified"},
+    ).status_code == 403
+    assert client.post(
+        f"/api/v1/admin/qualifications/{qualification_id}/review",
+        headers=admin_headers,
+        json={"status": "verified"},
+    ).status_code == 200
+
+    candidates = client.get(
+        f"/api/v1/admin/bookings/{booking.json()['id']}/candidates",
+        headers=admin_headers,
+    )
+    assert candidates.status_code == 200, candidates.text
+    by_driver = {item["driver_profile_id"]: item for item in candidates.json()}
+    assert set(by_driver) == {first_id, second_id}
+    assert by_driver[second_id]["score"] > by_driver[first_id]["score"]
+    assert by_driver[second_id]["breakdown"]["qualification_score"] > 0
+
+
+def test_driver_offer_contains_only_operational_accessibility_details(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    driver_headers, driver_id, vehicle_id = _driver(
+        client,
+        admin_headers,
+        "Operational details driver",
+        longitude=-122.42,
+        accessible=False,
+        capabilities=["transfer_assistance"],
+    )
+    granted = client.put(
+        f"/api/v1/admin/drivers/{driver_id}/assistance-capabilities",
+        headers=admin_headers,
+        json={"capabilities": ["transfer_assistance"]},
+    )
+    assert granted.status_code == 200, granted.text
+    profile = client.patch(
+        "/api/v1/users/me/passenger-profile",
+        headers=passenger_headers,
+        json={"accessibility_requirements": [{
+            "need": "transfer_assistance",
+            "requires_transfer_assistance": True,
+            "notes": "Private passenger context must not be sent to a driver.",
+        }]},
+    )
+    assert profile.status_code == 200, profile.text
+    booking = _booking(client, passenger_headers, datetime.now(UTC) + timedelta(days=8), [])
+    assert booking.status_code == 201, booking.text
+    offered = client.post(
+        f"/api/v1/admin/bookings/{booking.json()['id']}/offers",
+        headers=admin_headers,
+        json={"driver_profile_id": driver_id, "vehicle_id": vehicle_id},
+    )
+    assert offered.status_code == 201, offered.text
+    driver_offers = client.get("/api/v1/drivers/me/assignment-offers", headers=driver_headers)
+    assert driver_offers.status_code == 200, driver_offers.text
+    operation = driver_offers.json()[0]
+    assert operation["accessibility_requirements"] == [{
+        "need": "transfer_assistance",
+        "requires_wheelchair_access": False,
+        "requires_ramp": False,
+        "requires_lift": False,
+        "requires_wheelchair_securement": False,
+        "requires_step_free_entry": False,
+        "requires_assisted_entry": False,
+        "requires_transfer_assistance": True,
+        "requires_extra_luggage_space": False,
+        "requires_oxygen_storage": False,
+        "required_capabilities": [],
+    }]
+    assert "special_assistance_instructions" not in operation
+    assert "notes" not in operation
+
+
+def test_non_vehicle_assistance_needs_do_not_exclude_eligible_drivers(client, db_session):
+    admin_headers = _admin(client, db_session)
+    passenger_headers = _passenger(client)
+    _driver_headers, driver_id, _vehicle_id = _driver(
+        client,
+        admin_headers,
+        "Standard assistance driver",
+        longitude=-122.42,
+        accessible=False,
+    )
+    booking = _booking(
+        client,
+        passenger_headers,
+        datetime.now(UTC) + timedelta(days=9),
+        [{"need": need} for need in ("walker", "cane_or_crutches", "extra_time")],
+    )
+    assert booking.status_code == 201, booking.text
+    candidates = client.get(
+        f"/api/v1/admin/bookings/{booking.json()['id']}/candidates",
+        headers=admin_headers,
+    )
+    assert candidates.status_code == 200, candidates.text
+    assert [candidate["driver_profile_id"] for candidate in candidates.json()] == [driver_id]
 
 
 def test_offer_expiration_and_admin_reassignment_preserve_history(client, db_session):

@@ -127,15 +127,121 @@ def test_guardian_can_create_child_booking_and_direct_child_booking_remains_bloc
     assert guardian_booking.status_code == 201, guardian_booking.text
     guardian_me = client.get("/api/v1/users/me", headers=guardian_headers)
     assert guardian_booking.json()["created_by_user_id"] == guardian_me.json()["id"]
+    adult_headers, _adult_profile = create_passenger(client, "phase13-adult@example.com", "+14155550130")
+    adult_relationship = client.post(
+        "/api/v1/caregiver-relationships",
+        json={"caregiver_email": "phase13-guardian@example.com", "permission_level": "manage_bookings"},
+        headers=adult_headers,
+    )
+    assert adult_relationship.status_code == 201
+    assert client.post(
+        f"/api/v1/caregiver-relationships/{adult_relationship.json()['id']}/decision",
+        json={"approve": True},
+        headers=guardian_headers,
+    ).status_code == 200
     guardian_children = client.get("/api/v1/users/me/caregiver-children", headers=guardian_headers)
     assert guardian_children.status_code == 200, guardian_children.text
-    assert any(item["child_user_id"] == child_user_id for item in guardian_children.json())
+    assert [item["child_user_id"] for item in guardian_children.json()] == [child_user_id]
     child_bookings = client.get(
         f"/api/v1/guardian/child-profiles/{child_user_id}/bookings",
         headers=guardian_headers,
     )
     assert child_bookings.status_code == 200
     assert any(item["id"] == guardian_booking.json()["id"] for item in child_bookings.json())
+    own_child_bookings = client.get("/api/v1/bookings", headers=child_headers)
+    assert any(item["id"] == guardian_booking.json()["id"] for item in own_child_bookings.json())
+
+    unrelated_headers, _ = create_passenger(client, "phase13-unrelated@example.com", "+14155550127")
+    assert client.get("/api/v1/users/me/caregiver-children", headers=unrelated_headers).json() == []
+    assert client.get(
+        f"/api/v1/users/{child_user_id}/passenger-profile", headers=unrelated_headers
+    ).status_code == 404
+    assert client.get(
+        f"/api/v1/guardian/child-profiles/{child_user_id}/bookings",
+        headers=unrelated_headers,
+    ).status_code == 404
+    assert client.post(
+        f"/api/v1/guardian/child-profiles/{child_user_id}/bookings",
+        json=booking_payload(),
+        headers=unrelated_headers,
+    ).status_code == 404
+    assert client.post(
+        f"/api/v1/bookings/{guardian_booking.json()['id']}/cancel",
+        json={"reason": "Not authorized"},
+        headers=child_headers,
+    ).status_code == 403
+    assert client.post(
+        f"/api/v1/guardian/child-profiles/{child_user_id}/bookings/{guardian_booking.json()['id']}/cancel",
+        json={"reason": "Guardian cancelled"},
+        headers=guardian_headers,
+    ).status_code == 200
+
+
+def test_child_cannot_change_managed_profile_or_mutate_recurring_occurrences(client, db_session):
+    child_headers, _ = create_passenger(client, "phase13-child-lock@example.com", "+14155550128")
+    guardian_headers, _ = create_passenger(client, "phase13-guardian-lock@example.com", "+14155550129")
+    child_me = client.get("/api/v1/users/me", headers=child_headers).json()
+    child_user_id = child_me["id"]
+    assert client.patch(
+        "/api/v1/users/me/passenger-profile",
+        json={"interface_mode": "child"},
+        headers=child_headers,
+    ).status_code == 200
+
+    relationship = client.post(
+        "/api/v1/caregiver-relationships",
+        json={"caregiver_email": "phase13-guardian-lock@example.com", "permission_level": "full"},
+        headers=child_headers,
+    ).json()
+    assert client.post(
+        f"/api/v1/caregiver-relationships/{relationship['id']}/decision",
+        json={"approve": True},
+        headers=guardian_headers,
+    ).status_code == 200
+
+    assert client.patch(
+        "/api/v1/users/me/passenger-profile",
+        json={"assistance_instructions": "Self-managed change"},
+        headers=child_headers,
+    ).status_code == 403
+    guardian_profile_update = client.patch(
+        f"/api/v1/users/{child_user_id}/passenger-profile",
+        json={"assistance_instructions": "Please allow boarding time."},
+        headers=guardian_headers,
+    )
+    assert guardian_profile_update.status_code == 200, guardian_profile_update.text
+
+    start = date.today() + timedelta(days=1)
+    recurring_payload = {
+        "frequency": "daily",
+        "starts_on": start.isoformat(),
+        "ends_on": (start + timedelta(days=2)).isoformat(),
+        "local_time": "11:00:00",
+        "timezone_name": "UTC",
+        "pickup_label": "Home",
+        "pickup": {"latitude": 10, "longitude": 20},
+        "dropoff_label": "School",
+        "dropoff": {"latitude": 11, "longitude": 21},
+    }
+    assert client.post(
+        "/api/v1/recurring-bookings", json=recurring_payload, headers=child_headers
+    ).status_code == 403
+    created = client.post(
+        f"/api/v1/guardian/child-profiles/{child_user_id}/recurring-bookings",
+        json=recurring_payload,
+        headers=guardian_headers,
+    )
+    assert created.status_code == 201, created.text
+    assert generate_occurrences(db_session, horizon_days=5) > 0
+    occurrence = db_session.query(RideOccurrence).filter_by(
+        recurring_booking_id=created.json()["id"]
+    ).order_by(RideOccurrence.scheduled_at).first()
+    assert occurrence is not None
+    assert client.post(
+        f"/api/v1/ride-occurrences/{occurrence.id}/skip",
+        json={"reason": "Child direct action"},
+        headers=child_headers,
+    ).status_code == 403
 
 
 def test_recurring_daily_weekly_occurrences_are_idempotent_and_pauseable(client, db_session):

@@ -28,27 +28,37 @@ const needs = [
   ['extra_time', 'Extra boarding time'],
 ] as const;
 
-export function AccessibilityProfilePage() {
+export function AccessibilityProfilePage({ userId }: { userId?: string }) {
   const { apiRequest } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const profilePath = userId
+    ? `users/${userId}/passenger-profile`
+    : 'users/me/passenger-profile';
+  const readOnly = !userId && profile?.interface_mode === 'child';
 
   useEffect(() => {
-    void apiRequest<Profile>('users/me/passenger-profile')
-      .then(setProfile)
+    void apiRequest<Profile>(profilePath)
+      .then((loaded) => {
+        setProfile(loaded);
+        setSelectedNeeds(loaded.accessibility_requirements.map((item) => item.need));
+      })
       .catch((cause) => setError(cause instanceof Error ? cause.message : 'Accommodation profile could not be loaded.'));
-  }, [apiRequest]);
+  }, [apiRequest, profilePath]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!profile) return;
+    if (!profile || readOnly) return;
     setBusy(true); setError(''); setSuccess('');
     const form = new FormData(event.currentTarget);
-    const selected = form.getAll('need').map(String);
-    const accessibility_requirements = selected.map((need) => ({
+    const accessibility_requirements = selectedNeeds.map((need) => ({
       need,
+      ...((need === 'wheelchair' || need === 'powered_wheelchair') && form.get('mobility_device')
+        ? { mobility_device: String(form.get('mobility_device')) }
+        : {}),
       requires_wheelchair_access: need === 'wheelchair' || need === 'powered_wheelchair',
       requires_ramp: need === 'wheelchair',
       requires_lift: need === 'powered_wheelchair',
@@ -62,7 +72,7 @@ export function AccessibilityProfilePage() {
       notes: String(form.get('notes') || '').trim() || null,
     }));
     try {
-      const updated = await apiRequest<Profile>('users/me/passenger-profile', {
+      const updated = await apiRequest<Profile>(profilePath, {
         method: 'PATCH',
         body: JSON.stringify({
           assistance_preference: String(form.get('assistance_preference')),
@@ -71,6 +81,7 @@ export function AccessibilityProfilePage() {
         }),
       });
       setProfile(updated);
+      setSelectedNeeds(updated.accessibility_requirements.map((item) => item.need));
       setSuccess('Accommodation preferences saved.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Accommodation preferences could not be saved.');
@@ -80,22 +91,23 @@ export function AccessibilityProfilePage() {
   }
 
   if (!profile) return <main className="section-wrap phase13-page"><p role="status">Loading accommodation profile…</p>{error && <p role="alert" className="form-error">{error}</p>}</main>;
-  const selectedNeeds = new Set(profile.accessibility_requirements.map((item) => item.need));
   return (
     <main className="section-wrap phase13-page">
       <header className="phase13-heading"><p className="eyebrow">ACCESSIBILITY PROFILE</p><h1>How can RideReady help?</h1><p>These are practical travel accommodations. They are not medical diagnoses.</p></header>
+      {readOnly && <p className="child-mode-notice" role="status">Your guardian manages these preferences for your child account.</p>}
       <form className="phase13-panel" onSubmit={save}>
         <fieldset className="phase13-fieldset"><legend>Assistance level</legend>
-          <label><span>Standard independence</span><select name="assistance_preference" defaultValue={profile.assistance_preference}><option value="independent">Independent</option><option value="some_assistance">Some assistance</option><option value="full_assistance">Full assistance</option></select></label>
+          <label><span>Standard independence</span><select name="assistance_preference" defaultValue={profile.assistance_preference} disabled={readOnly || busy}><option value="independent">Independent</option><option value="some_assistance">Some assistance</option><option value="full_assistance">Full assistance</option></select></label>
         </fieldset>
         <fieldset className="phase13-fieldset"><legend>Accommodation requirements</legend><div className="phase13-check-grid">
-          {needs.map(([value, label]) => <label key={value}><input type="checkbox" name="need" value={value} defaultChecked={selectedNeeds.has(value)} /><span>{label}</span></label>)}
+          {needs.map(([value, label]) => <label key={value}><input type="checkbox" name="need" value={value} checked={selectedNeeds.includes(value)} disabled={readOnly || busy} onChange={() => setSelectedNeeds((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value])} /><span>{label}</span></label>)}
         </div></fieldset>
-        <label className="phase13-field">Operational assistance instructions<textarea name="assistance_instructions" maxLength={2000} defaultValue={profile.assistance_instructions ?? ''} placeholder="Example: Please allow extra time at the entrance." /></label>
-        <label className="phase13-field">Additional practical notes<textarea name="notes" maxLength={500} defaultValue={profile.accessibility_requirements.find((item) => item.notes)?.notes ?? ''} /></label>
+        {selectedNeeds.some((need) => need === 'wheelchair' || need === 'powered_wheelchair') && <label className="phase13-field">Mobility device<select name="mobility_device" required disabled={readOnly || busy} defaultValue={profile.accessibility_requirements.find((item) => item.mobility_device)?.mobility_device ?? ''}><option value="" disabled>Choose a mobility device</option><option value="manual_wheelchair">Manual wheelchair</option><option value="powered_wheelchair">Powered wheelchair</option><option value="scooter">Mobility scooter</option></select></label>}
+        <label className="phase13-field">Operational assistance instructions<textarea name="assistance_instructions" maxLength={2000} disabled={readOnly || busy} defaultValue={profile.assistance_instructions ?? ''} placeholder="Example: Please allow extra time at the entrance." /></label>
+        <label className="phase13-field">Additional practical notes<textarea name="notes" maxLength={500} disabled={readOnly || busy} defaultValue={profile.accessibility_requirements.find((item) => item.notes)?.notes ?? ''} /></label>
         {error && <p className="form-error" role="alert">{error}</p>}
         {success && <p className="phase13-success" role="status">{success}</p>}
-        <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save accommodation profile'}</button>
+        {!readOnly && <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save accommodation profile'}</button>}
       </form>
     </main>
   );
